@@ -402,7 +402,7 @@ source: 故障分析报告-2026-10-25-createdeco并行加载竞态.md
 
 ## 测试
 
-十一个测试文件，共 **468 项断言**，全部离线跑（不碰真实 vault、真实 profile 和 GitHub）：
+十一个测试文件，共 **471 项断言**，全部离线跑（不碰真实 vault、真实 profile 和 GitHub）：
 
 ```bash
 cd <插件目录>
@@ -416,7 +416,7 @@ node test/scan.mjs          #  85 项：扫描 + 提示词生成
 node test/sync.mjs          #  91 项：同步全流程（隔离 bare 仓库，约 2.5 分钟）
 node test/skills.mjs        #  38 项：技能注册与分发
 node test/drag.mjs          #  54 项：拖拽引用 + 右侧栏树
-node test/setup.mjs         #  40 项：安装命令、profile patch 写入、新机器回归
+node test/setup.mjs         #  43 项：安装命令、profile patch 写入、新机器回归
 ```
 
 一次跑完：

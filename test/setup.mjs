@@ -403,8 +403,7 @@ t('未装完时「就绪」是否为', () => {
 t('check --json 带 ready 布尔字段', () => {
   const r = run(['check', '--json'])
   const obj = JSON.parse(r.out)
-  ok(typeof obj.ready === 'boolean', '缺 ready 布尔字段')
-})
+  ok(typeof obj.ready === 'boolean', '缺 ready 布尔字段')})
 
 t('vault 不可用时 check 退出码 1', () => {
   const gone = `${TMP}/kb-setup-gone2`
@@ -474,6 +473,49 @@ t('未知命令退出码 1 并提示', () => {
 t('无参数默认跑 check', () => {
   const r = run([])
   ok(r.out.includes('插件目录'), '没跑 check')
+})
+
+/* ================= 9. 两个脚本的 profile 解析必须一致 ================= */
+console.log('\n=== 9. setup.mjs 和 register.mjs 的 profile 解析一致 ===')
+
+// 实测踩过：setup.mjs 认 DSH_HOME，register.mjs 只认 os.homedir()。
+// 结果配置写进一个 profile，注册写进另一个 —— 装完 check 说「没注册」。
+t('register.mjs 也认 DSH_HOME', () => {
+  const src = fs.readFileSync(path.join(PLUGIN, 'register.mjs'), 'utf8')
+  ok(src.includes('DSH_HOME'), 'register.mjs 没读 DSH_HOME')
+  ok(src.includes('process.env'), 'register.mjs 没读环境变量')
+})
+
+t('两个脚本对同一个 DSH_HOME 解析出同一个 profile', () => {
+  resetProfile()
+  // setup.mjs profile → 打印它认的目录
+  const setupProfile = run(['profile']).out.trim()
+
+  // register.mjs 注册时会把 junction 建在它认的 profile 下，
+  // 注册完检查那个 junction 是否出现在 setup.mjs 认的目录里。
+  let regOut = ''
+  try {
+    regOut = execFileSync(process.execPath, [path.join(PLUGIN, 'register.mjs')], {
+      cwd: PLUGIN,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 30_000,
+      env: { ...process.env, DSH_HOME: `${SIM_HOME}/.dsh` },
+    })
+  } catch (err) {
+    regOut = (err.stdout ?? '') + (err.stderr ?? '')
+  }
+
+  const link = path.join(setupProfile, 'node_modules', 'dsh-plugin-obsidian')
+  ok(
+    fs.existsSync(link),
+    `register.mjs 没把链接建到 setup.mjs 认的 profile 里。\n  setup 认：${setupProfile}\n  register 输出：${regOut.trim().slice(0, 300)}`,
+  )
+})
+
+t('register.mjs 的 --profile 能指定目录', () => {
+  const src = fs.readFileSync(path.join(PLUGIN, 'register.mjs'), 'utf8')
+  ok(/opt\('--profile'\)/.test(src), '不支持 --profile')
 })
 
 /* ================= 收尾 ================= */

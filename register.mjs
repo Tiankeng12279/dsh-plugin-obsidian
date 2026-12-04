@@ -25,10 +25,41 @@ const opt = (flag, fallback) => {
 const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url))
 const PKG = JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, 'package.json'), 'utf8'))
 const NAME = PKG.name
-const PROFILE = opt(
-  '--profile',
-  path.join(os.homedir(), '.dsh', 'profiles', 'desktop'),
-)
+
+// 和 setup.mjs 保持同一套 profile 解析：DSH_HOME 优先，
+// 再退回 <home>/.dsh。两边解析不一致会导致配置写到一个 profile、
+// 注册写到另一个 profile（实测踩过）。
+const USER_HOME =
+  process.env.DSH_USER_HOME ||
+  process.env.USERPROFILE ||
+  process.env.HOME ||
+  os.homedir()
+const DSH_HOME = process.env.DSH_HOME || path.join(USER_HOME, '.dsh')
+
+/** 找 profile：--profile 优先，否则 desktop，再否则唯一的那个。 */
+function resolveProfile() {
+  const explicit = opt('--profile')
+  if (explicit) return path.resolve(explicit)
+
+  const profilesDir = path.join(DSH_HOME, 'profiles')
+  const desktop = path.join(profilesDir, 'desktop')
+  if (fs.existsSync(desktop)) return desktop
+
+  if (fs.existsSync(profilesDir)) {
+    try {
+      const dirs = fs
+        .readdirSync(profilesDir, { withFileTypes: true })
+        .filter((e) => e.isDirectory())
+        .map((e) => path.join(profilesDir, e.name))
+      if (dirs.length === 1) return dirs[0]
+    } catch {
+      /* ignore */
+    }
+  }
+  return desktop
+}
+
+const PROFILE = resolveProfile()
 const PROFILE_PKG = path.join(PROFILE, 'package.json')
 // 链接位置跟随包名：scoped 包（@scope/name）落在 node_modules/@scope/name，
 // 裸名（name）直接落在 node_modules/name。

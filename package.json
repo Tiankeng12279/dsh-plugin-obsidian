@@ -3,18 +3,32 @@
   "version": "1.0.0",
   "private": false,
   "type": "module",
-  "description": "DSH plugin for Obsidian vaults: frontmatter-aware search, wikilink graph, backlinks, note read/write, index generation, right-panel tree, drag-to-reference, GitHub sync.",
+  "description": "DSH plugin for Obsidian vaults: frontmatter-aware search, wikilink graph, backlinks, note read/write, index generation, right-panel tree, drag-to-reference, and GitHub sync.",
   "keywords": [
     "dsh",
     "dsh-plugin",
+    "deepseek-harness",
     "obsidian",
+    "obsidian-vault",
     "knowledge-base",
     "notes",
     "markdown",
     "wikilink",
-    "second-brain"
+    "second-brain",
+    "pkm"
   ],
   "license": "MIT",
+  "author": {
+    "name": "Tiankeng12279"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Tiankeng12279/dsh-plugin-obsidian.git"
+  },
+  "homepage": "https://github.com/Tiankeng12279/dsh-plugin-obsidian#readme",
+  "bugs": {
+    "url": "https://github.com/Tiankeng12279/dsh-plugin-obsidian/issues"
+  },
   "engines": {
     "node": ">=18"
   },
@@ -32,11 +46,16 @@
     "skills",
     "shared",
     "cordis.patch.example.yml",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
   ],
   "scripts": {
     "setup": "node setup.mjs check",
-    "test": "node test/run.mjs && node test/multi-source.mjs && node test/render.mjs && node test/search.mjs && node test/routes.mjs && node test/skills.mjs && node test/drag.mjs && node test/setup.mjs"
+    "detect": "node setup.mjs detect",
+    "verify": "node setup.mjs verify",
+    "test": "node test/run.mjs && node test/multi-source.mjs && node test/render.mjs && node test/search.mjs && node test/routes.mjs && node test/skills.mjs && node test/drag.mjs && node test/setup.mjs",
+    "test:all": "for f in run multi-source render search ui routes scan skills drag setup; do printf '%-14s ' \"$f\"; node test/$f.mjs 2>&1 | tail -1; done"
   },
   "dsh": {
     "bundle": {
