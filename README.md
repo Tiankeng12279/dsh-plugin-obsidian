@@ -1,8 +1,17 @@
 # dsh-plugin-obsidian
 
+[![npm](https://img.shields.io/npm/v/dsh-plugin-obsidian.svg)](https://www.npmjs.com/package/dsh-plugin-obsidian)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/Node-%3E%3D18-339933.svg)](https://nodejs.org)
+
 让 DSH 直接操作 Obsidian vault（就是一个 Markdown 文件夹，**不需要 Obsidian 在运行**）。
 
 装上之后，模型可以自己检索知识库、读笔记、把分析结论沉淀成常青条目、查双链关系、清理孤儿笔记。
+
+```bash
+npm install dsh-plugin-obsidian
+```
+
 
 ## 为什么不是"对接 Obsidian"
 
@@ -339,12 +348,26 @@ node register.mjs --uninstall
 
 ### 从 npm 安装
 
+已发布到 npm：<https://www.npmjs.com/package/dsh-plugin-obsidian>
+
 ```bash
-npm install -g dsh-plugin-obsidian    # 或 npm install dsh-plugin-obsidian
-node $(npm root -g)/dsh-plugin-obsidian/setup.mjs check
+npm install dsh-plugin-obsidian --registry=https://registry.npmjs.org
 ```
 
-装完照上面的第 2 步往下走。
+> 国内源（npmmirror）同步有延迟，装不到时加 `--registry=https://registry.npmjs.org`。
+
+装好后进包目录跑安装：
+
+```bash
+cd node_modules/dsh-plugin-obsidian
+node setup.mjs check
+```
+
+然后照上面的第 2 步往下走。
+
+**注意**：`setup.mjs write` 和 `register.mjs` 要能写到
+`~/.dsh/profiles/<名>/`。用全局安装（`-g`）时 profile 里的 junction
+指向全局包目录，升级包之后要重跑 `register.mjs`。
 
 ## 配置
 
