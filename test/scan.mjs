@@ -6,9 +6,9 @@
 import vm from 'node:vm'
 import fs from 'node:fs'
 import http from 'node:http'
-import { registerRoutes } from 'file:///D:/solo/dsh-plugin-obsidian/routes.js'
+import { registerRoutes } from '../routes.js'
 
-const CLIENT = fs.readFileSync('D:/solo/dsh-plugin-obsidian/client.js', 'utf8')
+const CLIENT = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 const VAULT = 'D:\\知识库\\DeepSeek'
 const PORT = 18098
 

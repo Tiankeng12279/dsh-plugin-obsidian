@@ -11,8 +11,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
-const PLUGIN = 'D:/solo/dsh-plugin-obsidian'
+const PLUGIN = fileURLToPath(new URL('..', import.meta.url)).replaceAll('\\', '/').replace(/\/$/, '')
 const SETUP = path.join(PLUGIN, 'setup.mjs')
 const TMP = os.tmpdir().replace(/\\/g, '/')
 
@@ -309,15 +310,16 @@ t('无参数默认跑 check', () => {
 /* ================= 7. 模拟新机器 ================= */
 console.log('\n=== 7. 新机器场景（回归）===')
 
-// 缺陷 1：detect 曾经写死开发机的 D:/知识库/DeepSeek，
+// 缺陷 1：detect 曾经写死开发机的绝对路径，
 // 在别人机器上会认出根本不存在的目录，或更糟——认出上一个用户的知识库。
 t('detect 不写死开发机绝对路径', () => {
   const src = fs.readFileSync(SETUP, 'utf8')
   const seg = src.slice(src.indexOf('function cmdDetect'), src.indexOf('function cmdWrite'))
-  ok(!/D:\/知识库/.test(seg), 'cmdDetect 里还有写死的 D:/知识库')
-  ok(!/E:\/模组/.test(seg), 'cmdDetect 里还有写死的 E:/模组')
+  // 盘符 + 固定中文目录名，是这类写死的典型形态
+  ok(!/[A-Z]:\\?\/[^\s'"]*知识库/.test(seg), 'cmdDetect 里有写死的盘符路径')
+  ok(!/[A-Z]:\\?\/[^\s'"]*模组/.test(seg), 'cmdDetect 里有写死的盘符路径')
   // 应该只用 home 派生
-  ok(seg.includes("path.join(home"), '没用 home 派生候选路径')
+  ok(seg.includes('path.join(home'), '没用 home 派生候选路径')
 })
 
 t('detect 不把自己（插件目录）列成候选', () => {

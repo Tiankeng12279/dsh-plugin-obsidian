@@ -64,7 +64,7 @@ Obsidian 没有必须调用的 API——vault 是纯文本目录。真正有价�
 从任意一处文件树（主面板或右侧栏）把笔记拖到输入框：
 
 ```
-@"D:/知识库/DeepSeek/常青/mc-依赖冲突.md"
+@"D:/notes/MyVault/常青/某个笔记.md"
 ```
 
 插入后光标停在引用后面，**只填不发**。
@@ -209,7 +209,7 @@ node setup.mjs detect
 ```
 候选 vault（按可信度排序）：
   C:\Users\you\Documents\ObsidianVault
-    70 篇 .md，有 .obsidian
+    42 篇 .md，有 .obsidian
 ```
 
 只扫用户主目录（含 `Documents`）一层，**不碰任何写死的绝对路径**——
@@ -233,7 +233,7 @@ node setup.mjs write --vault "<用户确认的路径>"
 
 ```
 ✓ 写入 ...\cordis.patch.yml
-  vaultPath: D:\知识库\DeepSeek（70 篇 .md）
+  vaultPath: D:\notes\MyVault（42 篇 .md）
   只读来源：无
 ```
 
@@ -264,8 +264,8 @@ node setup.mjs verify
 
 ```bash
 node setup.mjs write --vault "<路径>" \
-  --source "模组构建=D:/模组构建" \
-  --source "YSM=D:/YSM"
+  --source "参考资料=D:/docs/参考" \
+  --source "笔记=D:/docs/笔记"
 ```
 
 `--source` 可重复，格式 `名字=路径`。路径不存在会被跳过并提示。
@@ -324,8 +324,8 @@ node register.mjs --uninstall
 路径三种写法都能用：
 
 ```yaml
-vaultPath: D:/知识库/DeepSeek          # 正斜杠，最省事
-vaultPath: 'D:\知识库\DeepSeek'        # 反斜杠必须加单引号
+vaultPath: D:/notes/MyVault            # 正斜杠，最省事
+vaultPath: 'D:\notes\MyVault'          # 反斜杠必须加单引号
 vaultPath: ~/Documents/ObsidianVault   # ~ 展开成用户主目录
 ```
 
@@ -360,7 +360,7 @@ source: 故障分析报告-2026-10-25-createdeco并行加载竞态.md
 十一个测试文件，共 **459 项断言**，全部离线跑（不碰真实 vault 和 GitHub）：
 
 ```bash
-cd D:/solo/dsh-plugin-obsidian
+cd <插件目录>
 node test/run.mjs           #  18 项：核心六工具
 node test/multi-source.mjs  #  12 项：多来源 + 扫描隔离
 node test/render.mjs        #  19 项：Markdown 渲染器

@@ -282,7 +282,7 @@ function cmdDetect() {
 
 function cmdWrite() {
   const vaultRaw = flag('--vault')
-  if (!vaultRaw) die('缺 --vault <路径>。用法：node setup.mjs write --vault D:/知识库/DeepSeek')
+  if (!vaultRaw) die('缺 --vault <路径>。用法：node setup.mjs write --vault D:/notes/MyVault')
 
   const vaultPath = expand(vaultRaw)
   const info = inspectVault(vaultPath)

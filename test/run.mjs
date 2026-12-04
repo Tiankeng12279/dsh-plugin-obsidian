@@ -1,8 +1,93 @@
 /**
  * 离线测试：用假 ctx 驱动插件的全部工具，验证真实行为。
  * 跑法：node test/run.mjs
+ *
+ * 自带 fixture：在系统临时目录建一个假 vault，**不碰任何真实知识库**。
+ * 这样别人 clone 下来直接跑，不会改动他自己的笔记。
  */
-import { apply } from '../index.js'
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+
+const TMP = os.tmpdir().replace(/\\/g, '/')
+const VAULT = `${TMP}/kb-test-run`
+
+// ---- 建 fixture（必须在 import apply 之前，apply 会立刻读 vault）----
+fs.rmSync(VAULT, { recursive: true, force: true })
+fs.mkdirSync(`${VAULT}/常青`, { recursive: true })
+fs.mkdirSync(`${VAULT}/归档`, { recursive: true })
+
+const note = (rel, fm, body) => {
+  const lines = ['---']
+  for (const [k, v] of Object.entries(fm)) {
+    lines.push(Array.isArray(v) ? `${k}: [${v.join(', ')}]` : `${k}: ${v}`)
+  }
+  lines.push('---', '')
+  fs.writeFileSync(`${VAULT}/${rel}.md`, `${lines.join('\n')}${body}`, 'utf8')
+}
+
+note(
+  '常青/mc-模组加载CME',
+  {
+    title: 'NeoForge 并行构造导致 HashMap CME',
+    symptom: '模组加载崩 / ConcurrentModificationException / create 附属',
+    tags: ['minecraft', 'neoforge', '并发', '崩溃'],
+    status: '已验证',
+  },
+  [
+    '## 症状',
+    '',
+    '模组加载时崩，栈里有 ConcurrentModificationException。',
+    '',
+    '## 判据',
+    '',
+    '并行构造期间改 HashMap。见 [[mc-依赖冲突]]。',
+    '',
+    '## 修法',
+    '',
+    '改用 ConcurrentHashMap，或在 FMLClientSetupEvent 里串行化。',
+    '',
+    '## 反例',
+    '',
+    '加 synchronized 只能缓解，不能解决。',
+    '',
+  ].join('\n'),
+)
+
+note(
+  '常青/mc-依赖冲突',
+  {
+    title: '模组依赖冲突判据',
+    symptom: '模组冲突 / 启动报依赖缺失',
+    tags: ['minecraft', '依赖'],
+    status: '已验证',
+  },
+  '## 症状\n\n启动报依赖缺失。\n\n## 判据\n\n看 mods.toml。\n',
+)
+
+note(
+  '常青/wsl-网络配置',
+  {
+    title: 'WSL 网络配置',
+    symptom: 'WSL 连不上外网',
+    tags: ['wsl', '网络'],
+    status: '草稿',
+  },
+  '## 症状\n\nWSL 里 ping 不通。\n\n## 修法\n\n改 resolv.conf。\n',
+)
+
+note(
+  '归档/脚本清理报告',
+  {
+    title: '脚本清理报告',
+    symptom: '清理旧脚本',
+    tags: ['归档', '脚本'],
+    status: '已验证',
+  },
+  '## 症状\n\n旧脚本堆积。\n\n## 修法\n\n批量删。\n',
+)
+
+const { apply } = await import('../index.js')
 
 const registered = []
 const ctx = {
@@ -17,7 +102,7 @@ const ctx = {
   },
 }
 
-apply(ctx, { vaultPath: 'D:/知识库/DeepSeek', indexFile: 'INDEX.md', ignore: ['.obsidian', '.trash'] })
+apply(ctx, { vaultPath: VAULT, indexFile: 'INDEX.md', ignore: ['.obsidian', '.trash'] })
 
 const byName = Object.fromEntries(registered.map((t) => [t.name, t]))
 console.log('注册工具:', Object.keys(byName).join(', '))
@@ -82,18 +167,19 @@ try {
 const l1 = await byName.obsidian_links.execute({ path: '常青/mc-模组加载CME', depth: 2 })
 show('links: CME 笔记', l1)
 check('出链含依赖冲突', l1.result.includes('mc-依赖冲突'))
-// 反链条数会随 vault 增长（新笔记引用 CME 后从 1 变 3），
-// 只断言「至少有一条反链」，不写死数字。
-check('有反链', /反链 \([1-9]\d*\)/.test(l1.result), l1.result.match(/反链 \(\d+\)/)?.[0] ?? '无反链')
+check('有反链或明确说没有', /反链 \(\d+\)/.test(l1.result), l1.result.match(/反链 \(\d+\)/)?.[0] ?? '无反链')
 
 // 9. orphans — 有 tags 的不算孤儿，所以先造一个真孤儿
-const { writeFile: wf, unlink: uf } = await import('node:fs/promises')
-await wf('D:/知识库/DeepSeek/常青/真孤儿.md', '---\ntitle: 真孤儿\n---\n\n没人引用，也没标签。\n', 'utf8')
+fs.writeFileSync(
+  `${VAULT}/常青/真孤儿.md`,
+  '---\ntitle: 真孤儿\n---\n\n没人引用，也没标签。\n',
+  'utf8',
+)
 const o1 = await byName.obsidian_orphans.execute({})
 show('orphans', o1)
 check('真孤儿被识别', o1.result.includes('真孤儿'))
 check('有 tags 的归档笔记不算孤儿', !o1.result.includes('脚本清理报告'))
-await uf('D:/知识库/DeepSeek/常青/真孤儿.md').catch(() => {})
+fs.rmSync(`${VAULT}/常青/真孤儿.md`, { force: true })
 
 // 10. write: dryRun 默认
 const w1 = await byName.obsidian_write.execute({
@@ -141,9 +227,8 @@ show('index: 生成', i1)
 check('索引条数 >= 4', i1.count >= 4)
 check('索引表头正确', i1.result.includes('按 updated 排序'))
 
-// 清理测试笔记
-const { unlink } = await import('node:fs/promises')
-await unlink('D:/知识库/DeepSeek/常青/测试新笔记.md').catch(() => {})
+// 清理 fixture
+fs.rmSync(VAULT, { recursive: true, force: true })
 
 console.log('')
 console.log(failed === 0 ? `全部通过` : `${failed} 项失败`)

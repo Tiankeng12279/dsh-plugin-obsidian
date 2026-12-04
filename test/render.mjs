@@ -145,19 +145,45 @@ t('代码块内不解析 Markdown', () => {
   ok(!ts.includes('strong'), '代码块内误解析了加粗')
 })
 
-// --- 真实笔记 ---
-const vault = 'D:/知识库/DeepSeek'
-const notes = [
-  ['常青/mc-模组加载CME.md', ['h2']],
-  ['常青/手机端 Obsidian Git 踩坑实录.md', ['pre', 'code', 'table']],
-  ['常青/知识库跨设备同步.md', ['table']],
-  ['常青/wsl-方向搞反.md', ['h2']],
+// --- 真实结构的样本（自带，不依赖任何外部 vault）---
+// 这些是知识库里最常见的几种写法，逐项验证渲染器能吃下来。
+const samples = [
+  [
+    '标题 + 段落',
+    ['h2'],
+    '## 症状\n\n模组加载时崩，栈里有 ConcurrentModificationException。\n',
+  ],
+  [
+    '代码块 + 表格',
+    ['pre', 'code', 'table'],
+    [
+      '## 修法',
+      '',
+      '```bash',
+      'node test/run.mjs',
+      '```',
+      '',
+      '| 方案 | 问题 |',
+      '|---|---|',
+      '| 网盘 | 无冲突合并 |',
+      '| Git | 有历史可回滚 |',
+      '',
+    ].join('\n'),
+  ],
+  [
+    '只有表格',
+    ['table'],
+    '| 字段 | 说明 |\n|---|---|\n| vaultPath | 知识库目录 |\n',
+  ],
+  [
+    '二级标题 + 列表',
+    ['h2', 'ul'],
+    '## 判据\n\n- 第一条\n- 第二条\n',
+  ],
 ]
 
-for (const [rel, expect] of notes) {
-  t(`真实笔记渲染: ${rel.split('/').pop()}`, () => {
-    const raw = readFileSync(`${vault}/${rel}`, 'utf8')
-    const body = raw.replace(/^---\n[\s\S]*?\n---\n/, '')
+for (const [name, expect, body] of samples) {
+  t(`渲染: ${name}`, () => {
     const r = mdToReact(body, h)
     const ts = types(r)
     ok(ts.length > 0, '渲染结果为空')

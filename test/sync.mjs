@@ -10,7 +10,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { execFileSync } from 'node:child_process'
 
-import { registerRoutes } from 'file:///D:/solo/dsh-plugin-obsidian/routes.js'
+import { registerRoutes } from '../routes.js'
 
 // Node 的 /tmp 在 Windows 上不存在，用 os.tmpdir()
 const TMP = os.tmpdir().replace(/\\/g, '/')
@@ -297,7 +297,7 @@ console.log('\n=== 10. 无 token 泄漏 ===')
 /* ================= 11. 不 force push ================= */
 console.log('\n=== 11. 不 force push ===')
 {
-  const src = fs.readFileSync('D:/solo/dsh-plugin-obsidian/routes.js', 'utf8')
+  const src = fs.readFileSync(new URL('../routes.js', import.meta.url), 'utf8')
   // 只检查 push 相关代码段，注释里出现「force」是允许的
   const codeLines = src.split('\n').filter((l) => !l.trim().startsWith('*') && !l.trim().startsWith('//'))
   const code = codeLines.join('\n')
@@ -332,7 +332,7 @@ console.log('\n=== 12. 方法约束 ===')
 /* ================= 13. 路由代码不写死仓库 ================= */
 console.log('\n=== 13. 远程地址从 git 读 ===')
 {
-  const src = fs.readFileSync('D:/solo/dsh-plugin-obsidian/routes.js', 'utf8')
+  const src = fs.readFileSync(new URL('../routes.js', import.meta.url), 'utf8')
   t('没写死 Tiankeng12279', !/Tiankeng12279/.test(src), '')
   t('从 remote get-url 读', /remote',\s*'get-url'/.test(src), '')
   t('脱敏函数覆盖 gh token', /gh\[pousr\]_/.test(src), '')
@@ -342,7 +342,7 @@ console.log('\n=== 13. 远程地址从 git 读 ===')
 /* ================= 14. 客户端按钮静态检查 ================= */
 console.log('\n=== 14. 客户端同步按钮 ===')
 {
-  const src = fs.readFileSync('D:/solo/dsh-plugin-obsidian/client.js', 'utf8')
+  const src = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 
   t('有 kb-sync 类', /kb-sync/.test(src), '')
   t('有 SyncIcon', /function SyncIcon/.test(src), '')

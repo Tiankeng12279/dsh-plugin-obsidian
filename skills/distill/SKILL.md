@@ -1,6 +1,6 @@
 ---
 name: distill
-description: 把对话里有价值的部分整理成知识库笔记。用于用户说「记一下」「整理成笔记」「这个坑值得记」「存进知识库」「把刚才的整理成 md」时；也用于一轮排障结束后主动提议沉淀。知识库在 D:\知识库\DeepSeek，写入用 obsidian_write。
+description: 把对话里有价值的部分整理成知识库笔记。用于用户说「记一下」「整理成笔记」「这个坑值得记」「存进知识库」「把刚才的整理成 md」时；也用于一轮排障结束后主动提议沉淀。知识库路径见插件配置（vaultPath），写入用 obsidian_write。
 enabled: true
 ---
 
@@ -137,7 +137,7 @@ symptom: 面板填字失败 / 找不到 contenteditable / 未找到输入框 / e
 ### 代码块要能直接跑
 
 ```bash
-cd D:/知识库/DeepSeek
+cd "$KB_ROOT"          # 你的知识库根目录
 git status --porcelain
 ```
 

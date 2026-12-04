@@ -12,6 +12,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 const args = process.argv.slice(2)
@@ -26,7 +27,7 @@ const PKG = JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, 'package.json'), 'u
 const NAME = PKG.name
 const PROFILE = opt(
   '--profile',
-  path.join(process.env.USERPROFILE ?? 'C:\\Users\\tiankeng', '.dsh', 'profiles', 'desktop'),
+  path.join(os.homedir(), '.dsh', 'profiles', 'desktop'),
 )
 const PROFILE_PKG = path.join(PROFILE, 'package.json')
 const LINK = path.join(PROFILE, 'node_modules', '@local', path.basename(NAME))

@@ -12,11 +12,12 @@
 import { readFileSync, existsSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import os from 'node:os'
-import { readSkills, createSkillProvider } from 'file:///D:/solo/dsh-plugin-obsidian/skills.js'
+import { fileURLToPath } from 'node:url'
+import { readSkills, createSkillProvider } from '../skills.js'
 
-const ROOT = 'D:/solo/dsh-plugin-obsidian'
+const ROOT = fileURLToPath(new URL('..', import.meta.url)).replaceAll('\\', '/')
 const SKILLS_DIR = join(ROOT, 'skills')
-const VAULT = 'D:/知识库/DeepSeek'
+const VAULT = join(os.tmpdir(), 'kb-test-skills').replaceAll('\\', '/')
 
 let pass = 0
 let fail = 0

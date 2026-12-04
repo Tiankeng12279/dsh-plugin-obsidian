@@ -1,6 +1,6 @@
 ---
 name: kb
-description: 在开始任务前先查个人知识库，避免重复踩坑。用于遇到技术问题、外设协议、Minecraft 模组构建、WSL/网络配置、Obsidian 同步等场景；也用于用户提到「之前是不是弄过」「有没有记下来」「知识库」时。知识库在 D:\知识库\DeepSeek，用 obsidian_search / obsidian_read 检索。
+description: 在开始任务前先查个人知识库，避免重复踩坑。用于遇到技术问题、外设协议、Minecraft 模组构建、WSL/网络配置、Obsidian 同步等场景；也用于用户提到「之前是不是弄过」「有没有记下来」「知识库」时。知识库路径见插件配置（vaultPath），用 obsidian_search / obsidian_read 检索。
 enabled: true
 ---
 

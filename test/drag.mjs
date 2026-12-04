@@ -12,7 +12,7 @@
  */
 import { readFileSync } from 'node:fs'
 
-const CLIENT = readFileSync('D:/solo/dsh-plugin-obsidian/client.js', 'utf8')
+const CLIENT = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 
 let pass = 0
 let fail = 0
@@ -71,19 +71,19 @@ t('KB_DRAG_TYPE 是自定义 MIME', () => {
 })
 
 t('无空格路径：仍加引号（安全）', () => {
-  const p = dragPayloadOf({ path: '常青/mc-依赖冲突.md', label: 'mc-依赖冲突' }, 'D:/知识库/DeepSeek')
-  eq(p.ref, '@"D:/知识库/DeepSeek/常青/mc-依赖冲突.md"')
+  const p = dragPayloadOf({ path: '常青/mc-依赖冲突.md', label: 'mc-依赖冲突' }, '/vault/DeepSeek')
+  eq(p.ref, '@"/vault/DeepSeek/常青/mc-依赖冲突.md"')
   return p.ref
 })
 
 t('含空格路径：加引号', () => {
-  const p = dragPayloadOf({ path: '常青/手机端 同步.md', label: 'x' }, 'D:/知识库')
-  eq(p.ref, '@"D:/知识库/常青/手机端 同步.md"')
+  const p = dragPayloadOf({ path: '常青/手机端 同步.md', label: 'x' }, '/vault')
+  eq(p.ref, '@"/vault/常青/手机端 同步.md"')
 })
 
 t('vaultPath 末尾斜杠被去掉', () => {
-  const p = dragPayloadOf({ path: 'a.md', label: 'a' }, 'D:/知识库/DeepSeek/')
-  eq(p.ref, '@"D:/知识库/DeepSeek/a.md"')
+  const p = dragPayloadOf({ path: 'a.md', label: 'a' }, '/vault/DeepSeek/')
+  eq(p.ref, '@"/vault/DeepSeek/a.md"')
 })
 
 t('vaultPath 末尾反斜杠也去掉', () => {
@@ -276,7 +276,7 @@ t('我们的引用能被该正则匹配（实测）', () => {
   // 复刻 DSH 的正则
   const RE = /(?<!\S)(@"[^"\n]+"|@[^\s]+)/gu
   const cases = [
-    { input: '@"D:/知识库/DeepSeek/常青/a.md" ', want: 'D:/知识库/DeepSeek/常青/a.md' },
+    { input: '@"/vault/DeepSeek/常青/a.md" ', want: '/vault/DeepSeek/常青/a.md' },
     { input: ' @"D:/库/带 空格.md" ', want: 'D:/库/带 空格.md' },
     { input: '前面有字 @"D:/库/b.md" ', want: 'D:/库/b.md' },
   ]

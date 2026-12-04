@@ -1,14 +1,83 @@
 /**
  * 第六阶段（UI 重构）验证：左树右文 + 拖动 + 标签页 + 搜索。
  * 假 React 多轮渲染 KBView，真实 HTTP 路由。
+ *
+ * 自带 fixture，不碰真实知识库。
  */
 import vm from 'node:vm'
 import fs from 'node:fs'
 import http from 'node:http'
-import { registerRoutes } from 'file:///D:/solo/dsh-plugin-obsidian/routes.js'
+import path from 'node:path'
+import os from 'node:os'
+import { registerRoutes } from '../routes.js'
 
-const CLIENT = fs.readFileSync('D:/solo/dsh-plugin-obsidian/client.js', 'utf8')
-const VAULT = 'D:/知识库/DeepSeek'
+const CLIENT = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+
+/* ---------- fixture：常青 + 归档，够 UI 断言用 ---------- */
+const VAULT = path.join(os.tmpdir(), 'kb-test-ui').replace(/\\/g, '/')
+fs.rmSync(VAULT, { recursive: true, force: true })
+fs.mkdirSync(`${VAULT}/常青`, { recursive: true })
+fs.mkdirSync(`${VAULT}/归档`, { recursive: true })
+
+const put = (rel, fm, body) => {
+  const L = ['---']
+  for (const [k, v] of Object.entries(fm)) {
+    L.push(Array.isArray(v) ? `${k}: [${v.join(', ')}]` : `${k}: ${v}`)
+  }
+  L.push('---', '')
+  fs.writeFileSync(`${VAULT}/${rel}.md`, L.join('\n') + body, 'utf8')
+}
+
+put(
+  '常青/mc-模组加载CME',
+  { title: '并行构造导致 CME', symptom: '模组加载崩', tags: ['minecraft'], status: '已验证', updated: '2026-12-01' },
+  '## 症状\n\n崩。\n\n## 修法\n\n改容器。\n',
+)
+put(
+  '常青/wsl-网络',
+  { title: 'WSL 网络', symptom: 'WSL 连不上', tags: ['wsl', '网络', 'windows'], status: '已验证', updated: '2026-11-20' },
+  [
+    '## 症状',
+    '',
+    'WSL 里访问 Windows 宿主机上的服务，连 localhost 连不上。',
+    '',
+    '## 判据',
+    '',
+    'WSL2 是独立虚拟网络，宿主机不在 127.0.0.1 上。',
+    '',
+    '## 修法',
+    '',
+    '用宿主机的实际 IP，或者改用 mirrored 网络模式。',
+    '',
+  ].join('\n'),
+)
+put(
+  '常青/ikbc-HID',
+  { title: 'ikbc HID', symptom: 'HID 报文', tags: ['外设'], status: '草稿', updated: '2026-11-10' },
+  '## 症状\n\n看不懂。\n',
+)
+put(
+  '归档/旧报告',
+  { title: '旧报告', symptom: '归档', tags: ['归档'], status: '已验证', updated: '2026-10-01' },
+  '## 症状\n\n旧。\n',
+)
+// 下面几篇是为了「标签上限 5」那组断言凑够 6 个可点文件
+put(
+  '常青/填充一',
+  { title: '填充一', symptom: '占位', tags: ['占位'], status: '草稿', updated: '2026-09-01' },
+  '## 症状\n\n占位。\n',
+)
+put(
+  '常青/填充二',
+  { title: '填充二', symptom: '占位', tags: ['占位'], status: '草稿', updated: '2026-08-01' },
+  '## 症状\n\n占位。\n',
+)
+put(
+  '常青/填充三',
+  { title: '填充三', symptom: '占位', tags: ['占位'], status: '草稿', updated: '2026-07-01' },
+  '## 症状\n\n占位。\n',
+)
+
 const PORT = 18096
 
 /* ---------- 真实路由 ---------- */
@@ -264,7 +333,7 @@ console.log('\n=== 2. 文件树结构 ===')
   // 文件名不带 .md
   const fileLabels = labels.filter((l) => l && !['常青', '归档'].includes(l))
   check('文件名不带 .md 后缀', !fileLabels.some((l) => l.endsWith('.md')), fileLabels.slice(0, 3).join(' | '))
-  check('有 mc-依赖冲突', fileLabels.includes('mc-依赖冲突'), fileLabels.join(' | '))
+  check('有 mc-模组加载CME', fileLabels.includes('mc-模组加载CME'), fileLabels.join(' | '))
   check(`文件总数 ${realTotal}`, fileLabels.length === realTotal, String(fileLabels.length))
 }
 
@@ -307,7 +376,7 @@ console.log('\n=== 4. 点击文件 → 正文 ===')
     textOf(findClass(tree, 'kb-placeholder')[0]))
 
   const wsl = findClass(tree, 'kb-node').find(
-    (n) => textOf(findClass(n, 'kb-node-label')[0] ?? n) === 'wsl-方向搞反',
+    (n) => textOf(findClass(n, 'kb-node-label')[0] ?? n) === 'wsl-网络',
   )
   check('找到 wsl 文件节点', Boolean(wsl))
   wsl.props.onClick()
@@ -317,12 +386,12 @@ console.log('\n=== 4. 点击文件 → 正文 ===')
   check('出现正文信息栏', findClass(tree, 'kb-main-head').length === 1)
   check('出现正文内容', findClass(tree, 'kb-md').length === 1)
   const title = findClass(tree, 'kb-main-title')[0]
-  check('标题是「WSL 访问 Windows 服务方向搞反」',
-    textOf(title) === 'WSL 访问 Windows 服务方向搞反', textOf(title))
+  check('标题是「WSL 网络」',
+    textOf(title) === 'WSL 网络', textOf(title))
   // 选中高亮
   const on = findClass(tree, 'kb-node-on')
   check('恰好 1 个节点高亮', on.length === 1, String(on.length))
-  check('高亮的是 wsl', textOf(findClass(on[0], 'kb-node-label')[0]) === 'wsl-方向搞反',
+  check('高亮的是 wsl', textOf(findClass(on[0], 'kb-node-label')[0]) === 'wsl-网络',
     textOf(findClass(on[0], 'kb-node-label')[0]))
 }
 
@@ -334,7 +403,7 @@ console.log('\n=== 5. 正文区信息栏 ===')
   check('status 是「已验证」', textOf(status[0]) === '已验证', status[0] ? textOf(status[0]) : '-')
   const date = findClass(tree, 'kb-main-date')
   check('显示 updated', date.length === 1)
-  check('updated 是 2026-10-29', textOf(date[0]) === '2026-10-29', date[0] ? textOf(date[0]) : '-')
+  check('updated 是 2026-11-20', textOf(date[0]) === '2026-11-20', date[0] ? textOf(date[0]) : '-')
   const tags = findClass(tree, 'kb-tag')
   check('显示 3 个 tag', tags.length === 3, String(tags.length))
   check('tag 含 wsl', tags.some((t) => textOf(t) === 'wsl'), tags.map(textOf).join(','))
@@ -345,19 +414,19 @@ console.log('\n=== 6. 标签页 ===')
 {
   let tabs = findClass(tree, 'kb-tab')
   check('有 1 个标签', tabs.length === 1, String(tabs.length))
-  check('标签文字是文件名', textOf(findClass(tabs[0], 'kb-tab-label')[0]) === 'wsl-方向搞反',
+  check('标签文字是文件名', textOf(findClass(tabs[0], 'kb-tab-label')[0]) === 'wsl-网络',
     textOf(findClass(tabs[0], 'kb-tab-label')[0]))
   check('标签是选中态', findClass(tree, 'kb-tab-on').length === 1)
 
   // 开第二篇
   const ikbc = findClass(tree, 'kb-node').find(
-    (n) => textOf(findClass(n, 'kb-node-label')[0] ?? n) === 'ikbc-K99-HID协议',
+    (n) => textOf(findClass(n, 'kb-node-label')[0] ?? n) === 'ikbc-HID',
   )
   ikbc.props.onClick()
   tree = await renderRounds()
   tabs = findClass(tree, 'kb-tab')
   check('有 2 个标签', tabs.length === 2, String(tabs.length))
-  check('新标签是 ikbc', textOf(findClass(tabs[1], 'kb-tab-label')[0]) === 'ikbc-K99-HID协议',
+  check('新标签是 ikbc', textOf(findClass(tabs[1], 'kb-tab-label')[0]) === 'ikbc-HID',
     textOf(findClass(tabs[1], 'kb-tab-label')[0]))
 
   // 重复点同一篇不重复加
@@ -370,7 +439,7 @@ console.log('\n=== 6. 标签页 ===')
   const first = findClass(tree, 'kb-tab')[0]
   first.props.onClick()
   tree = await renderRounds()
-  check('切回后正文是 wsl', textOf(findClass(tree, 'kb-main-title')[0]) === 'WSL 访问 Windows 服务方向搞反',
+  check('切回后正文是 wsl', textOf(findClass(tree, 'kb-main-title')[0]) === 'WSL 网络',
     textOf(findClass(tree, 'kb-main-title')[0]))
   check('第 1 个标签变选中', findClass(tree, 'kb-tab-on').length === 1)
 
@@ -530,7 +599,7 @@ console.log('\n=== 12. 搜索时正文不消失 ===')
 {
   tree = await renderRounds()
   const wsl = findClass(tree, 'kb-node').find(
-    (n) => textOf(findClass(n, 'kb-node-label')[0] ?? n) === 'wsl-方向搞反',
+    (n) => textOf(findClass(n, 'kb-node-label')[0] ?? n) === 'wsl-网络',
   )
   wsl.props.onClick()
   tree = await renderRounds()

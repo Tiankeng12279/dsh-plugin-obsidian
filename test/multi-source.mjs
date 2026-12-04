@@ -1,14 +1,27 @@
 /**
  * 多来源 + 扫描工具的实测。
  * 跑法：node test/multi-source.mjs
+ *
+ * 主库也是临时 fixture，**不碰任何真实知识库**。
  */
+import os from 'node:os'
+import path from 'node:path'
 import { apply } from '../index.js'
 import { writeFile, mkdir, rm } from 'node:fs/promises'
 
-const TMP = 'D:/solo/dsh-plugin-obsidian/test/_fixture'
+const TMP = path.join(os.tmpdir(), 'kb-test-multi-source').replace(/\\/g, '/')
+const VAULT = `${TMP}/main`
 await rm(TMP, { recursive: true, force: true })
+await mkdir(`${VAULT}/常青`, { recursive: true })
 await mkdir(`${TMP}/ext/docs`, { recursive: true })
 await mkdir(`${TMP}/ext/_rev`, { recursive: true })
+
+// 主库里放一篇，证明主库可写
+await writeFile(
+  `${VAULT}/常青/主库笔记.md`,
+  '---\ntitle: 主库笔记\ntags: [主库]\n---\n\n## 症状\n\n主库里的笔记。\n',
+  'utf8',
+)
 
 await writeFile(
   `${TMP}/ext/docs/IKBC-K99-HID协议.md`,
@@ -36,7 +49,7 @@ await writeFile(
 const registered = []
 const ctx = { effect: (f) => f(), tools: { register: (t) => (registered.push(t), () => {}) } }
 apply(ctx, {
-  vaultPath: 'D:/知识库/DeepSeek',
+  vaultPath: VAULT,
   indexFile: 'INDEX.md',
   ignore: ['.obsidian', '.trash', 'node_modules'],
   sources: [{ name: 'ext', path: `${TMP}/ext` }],
@@ -78,7 +91,7 @@ const w1 = await T.obsidian_write.execute({
   dryRun: false,
 })
 check('主库写入正常', w1.written === true)
-await rm('D:/知识库/DeepSeek/常青/来源测试.md', { force: true })
+await rm(`${VAULT}/常青/来源测试.md`, { force: true })
 
 // 5. scan 找出候选并分档
 const c1 = await T.obsidian_scan.execute({ roots: [`${TMP}/ext`], minBytes: 800 })

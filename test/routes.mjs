@@ -1,10 +1,66 @@
+/**
+ * HTTP 路由测试。自带 fixture，不碰真实知识库。
+ * 跑法：node test/routes.mjs
+ */
 import http from 'node:http'
 import fs from 'node:fs'
-import { registerRoutes } from 'file:///D:/solo/dsh-plugin-obsidian/routes.js'
+import path from 'node:path'
+import os from 'node:os'
+import { registerRoutes } from '../routes.js'
 
-const VAULT = 'D:\\知识库\\DeepSeek'
+/* ---- fixture ---- */
+const VAULT = path.join(os.tmpdir(), 'kb-test-routes').replace(/\\/g, '/')
+fs.rmSync(VAULT, { recursive: true, force: true })
+fs.mkdirSync(`${VAULT}/常青`, { recursive: true })
+
+const put = (rel, fm, body) => {
+  const L = ['---']
+  for (const [k, v] of Object.entries(fm)) {
+    L.push(Array.isArray(v) ? `${k}: [${v.join(', ')}]` : `${k}: ${v}`)
+  }
+  L.push('---', '')
+  fs.writeFileSync(`${VAULT}/${rel}.md`, L.join('\n') + body, 'utf8')
+}
+
+put(
+  '常青/mc-模组加载CME',
+  {
+    title: 'NeoForge 并行构造导致 HashMap CME',
+    symptom: '模组加载崩 / ConcurrentModificationException',
+    tags: ['minecraft', '并发'],
+    status: '已验证',
+    updated: '2026-12-01',
+  },
+  '## 症状\n\n模组加载时崩，栈里有 ConcurrentModificationException。\n\n## 修法\n\n改用 ConcurrentHashMap。\n',
+)
+put(
+  '常青/wsl-方向搞反',
+  {
+    title: 'WSL 访问 Windows 服务方向搞反',
+    symptom: 'WSL 连不上宿主机服务',
+    tags: ['wsl', '网络'],
+    status: '已验证',
+    updated: '2026-11-20',
+  },
+  '## 症状\n\nWSL 里连 localhost 连不上。\n\n## 修法\n\n用宿主机的 IP，不是 127.0.0.1。\n',
+)
+put(
+  '常青/ikbc-HID协议',
+  {
+    title: 'ikbc HID 协议还原',
+    symptom: '键盘 HID 命令不明',
+    tags: ['外设', 'hid'],
+    status: '已验证',
+    updated: '2026-11-10',
+  },
+  '## 症状\n\nHID 报文看不懂。\n',
+)
+
+/* ---- 起服务 ---- */
 const server = http.createServer()
-await new Promise((r) => server.listen(18100, '127.0.0.1', r))
+await new Promise((r) => server.listen(0, '127.0.0.1', r))
+const PORT = server.address().port
+
 registerRoutes(
   {
     get: () => ({
@@ -25,7 +81,7 @@ registerRoutes(
   },
 )
 
-const B = 'http://127.0.0.1:18100/api/obsidian'
+const B = `http://127.0.0.1:${PORT}/api/obsidian`
 let ok = 0
 let bad = 0
 function t(name, cond, extra) {
@@ -33,34 +89,26 @@ function t(name, cond, extra) {
   else { bad++; console.log('  FAIL  ' + name + (extra ? ' — ' + extra : '')) }
 }
 
-console.log('=== /list 行为未变 ===')
+console.log('=== /list ===')
 {
   const r = await fetch(`${B}/list`)
   const j = await r.json()
   t('200', r.status === 200)
-  // 从 vault 实时数，不写死（笔记会增减）
-  let realCount = 0
-  const walk = (d) => {
-    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      if (e.isDirectory()) walk(`${d}/${e.name}`)
-      else if (e.name.endsWith('.md') && !e.name.startsWith('_') && e.name !== 'INDEX.md') realCount += 1
-    }
-  }
-  walk(VAULT)
-  t(`${realCount} 篇（与目录一致）`, j.length === realCount, String(j.length))
+  t('返回数组', Array.isArray(j))
+  t('3 篇（与 fixture 一致）', j.length === 3, String(j.length))
   t('按 updated 倒序', j[0].updated >= j[j.length - 1].updated,
     `${j[0].updated} vs ${j[j.length - 1].updated}`)
   t('字段仍是 7 个', Object.keys(j[0]).sort().join(',') === 'mtime,path,status,symptom,tags,title,updated',
     Object.keys(j[0]).sort().join(','))
 }
 
-console.log('\n=== /note 行为未变 ===')
+console.log('\n=== /note ===')
 {
   const r = await fetch(`${B}/note?path=${encodeURIComponent('常青/wsl-方向搞反.md')}`)
   const j = await r.json()
   t('200', r.status === 200)
   t('有 frontmatter', typeof j.frontmatter === 'object')
-  t('有 body', typeof j.body === 'string' && j.body.length > 50, String(j.body?.length))
+  t('有 body', typeof j.body === 'string' && j.body.length > 10, String(j.body?.length))
   t('title 正确', j.frontmatter.title === 'WSL 访问 Windows 服务方向搞反', j.frontmatter.title)
 
   const bad1 = await fetch(`${B}/note`)
@@ -71,16 +119,13 @@ console.log('\n=== /note 行为未变 ===')
   t('不存在 → 404', bad3.status === 404, String(bad3.status))
 }
 
-console.log('\n=== /search 行为未变 ===')
+console.log('\n=== /search ===')
 {
   const r = await fetch(`${B}/search?q=CME`)
   const j = await r.json()
   t('200', r.status === 200)
-  // 不写死条数和具体篇目：知识库内容会变（补强一篇笔记就可能改变
-  // wikilink 关系，导致正文命中数变化）。这里只验搜索机制本身：
-  // 有命中、每条都能定位、标题命中排在前面。
   t('CME → 有命中', j.length > 0, String(j.length))
-  t('CME 命中项都有 path', j.every((x) => typeof x.path === 'string' && x.path), 
+  t('CME 命中项都有 path', j.every((x) => typeof x.path === 'string' && x.path),
     j.map((x) => x.path).join(' | '))
   t('CME 标题命中的排在前',
     j.some((x) => (x.title ?? '').includes('CME')),
@@ -88,9 +133,6 @@ console.log('\n=== /search 行为未变 ===')
 
   const r2 = await fetch(`${B}/search?q=hid`)
   const j2 = await r2.json()
-  // 不写死条数：vault 会持续增长（外设类笔记从 3 篇涨到 7 篇）。
-  // 也不要求每条标题都含 hid —— /search 会搜正文，正文命中是正确行为。
-  // 稳定的判据是：有命中、且每条都带 path 字段（能定位到笔记）。
   t('hid → 有命中', j2.length > 0, String(j2.length))
   t('hid 命中项都有 path',
     j2.every((x) => typeof x.path === 'string' && x.path.length > 0),
@@ -98,6 +140,14 @@ console.log('\n=== /search 行为未变 ===')
 
   const bad = await fetch(`${B}/search`)
   t('缺 q → 400', bad.status === 400, String(bad.status))
+}
+
+console.log('\n=== /config ===')
+{
+  const r = await fetch(`${B}/config`)
+  const j = await r.json()
+  t('200', r.status === 200)
+  t('返回 vaultPath', path.resolve(j.vaultPath) === path.resolve(VAULT), String(j.vaultPath))
 }
 
 console.log('\n=== 未知路由 + 方法 ===')
@@ -111,5 +161,6 @@ console.log('\n=== 未知路由 + 方法 ===')
 }
 
 server.close()
+fs.rmSync(VAULT, { recursive: true, force: true })
 console.log(`\nPASS ${ok}   FAIL ${bad}`)
 process.exit(bad === 0 ? 0 : 1)
