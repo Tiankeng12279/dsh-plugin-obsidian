@@ -226,6 +226,10 @@ window.__ModuleLoader__.load({
 .kb-search-hint{margin-top:5px;font-size:10.5px;
   color:var(--dsw-alias-label-secondary);
   font-variant-numeric:tabular-nums;text-align:right}
+.kb-drag-hint{margin-top:5px;font-size:10.5px;text-align:center;
+  color:var(--dsw-alias-brand-primary);
+  background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);
+  border-radius:4px;padding:3px 6px}
 
 /* 拖动分隔条 */
 .kb-split{flex:0 0 auto;width:4px;cursor:col-resize;position:relative;
@@ -1128,6 +1132,98 @@ window.__ModuleLoader__.load({
      * 把一段文本填进对话输入框（只填不发）。
      * @returns {boolean} 成功与否
      */
+    /* ---------------------------------------------------------------- */
+    /* 拖拽引用                                                          */
+
+    /** 自定义 MIME：拖拽载荷。落点优先读它，读不到退回 text/plain。 */
+    const KB_DRAG_TYPE = 'application/x-dsh-kb-note'
+
+    /**
+     * 拼一个笔记的引用载荷。
+     *
+     * DSH 的文件引用语法（app.asar 里 dsh-client-ui-conversation 的
+     * formatFileMention）：`@path`；路径含空格时用 `@"path"`。
+     * 我们统一加引号——知识库路径以后可能带空格，加引号永远安全。
+     *
+     * @param file    树里的文件项（path 是库内相对路径）
+     * @param vault   知识库根目录（来自 /config 的 vaultPath）
+     */
+    function dragPayloadOf(file, vault) {
+      const rel = String(file?.path ?? '')
+      const label = String(file?.label ?? '')
+      const root = String(vault ?? '').replace(/[\\/]+$/, '')
+      // 绝对路径：根 + 相对路径。没有根就退回相对路径（至少人能看懂）
+      const abs = root && rel ? `${root}/${rel}` : rel
+      const ref = abs ? `@"${abs}"` : ''
+      return {
+        path: abs,
+        ref,
+        label,
+        text: ref ? `${ref} ` : label,
+      }
+    }
+
+    /**
+     * 把拖入的笔记插进输入栏。
+     *
+     * 只插入引用文本，不自动发送——和扫描按钮的行为一致。
+     * @returns {boolean}
+     */
+    function dropNoteToComposer(fromEl, payload) {
+      const ref = String(payload?.ref ?? '').trim()
+      if (!ref) return false
+      const editor = findComposer(fromEl) ?? findComposerGlobal()
+      if (!editor) return false
+      try {
+        if (typeof editor.focus === 'function') editor.focus()
+      } catch {
+        /* ignore */
+      }
+      caretToEnd(editor)
+
+      // DSH 的引用正则：/(?<!\S)(@"[^"\n]+"|@[^\s]+)/gu
+      // (?<!\S) 要求 @ 前面是空白或行首。光标紧跟在已有文字后面时，
+      // 直接插 @"..." 不会被识别成引用 —— 所以前面补一个空格。
+      const before = String(editor.textContent ?? '')
+      const needsSpace = before.length > 0 && !/\s$/.test(before)
+      const text = `${needsSpace ? ' ' : ''}${ref} `
+
+      // 引用是单行，paste 路径也能处理（多行时才必须 paste）
+      try {
+        if (pasteMultiline(editor, text)) return true
+      } catch {
+        /* 落到下面 */
+      }
+      try {
+        return document.execCommand('insertText', false, text)
+      } catch {
+        return false
+      }
+    }
+
+    /** 从 DragEvent 里取出我们需要的载荷。 */
+    function readDragPayload(ev) {
+      const dt = ev?.dataTransfer
+      if (!dt) return null
+      // 优先自定义类型（同源拖拽一定有）
+      try {
+        const raw = dt.getData(KB_DRAG_TYPE)
+        if (raw) {
+          const parsed = JSON.parse(raw)
+          if (parsed && typeof parsed.ref === 'string' && parsed.ref) return parsed
+        }
+      } catch {
+        /* 落到 text/plain */
+      }
+      try {
+        const text = dt.getData('text/plain')
+        if (text) return { ref: text.trim(), text, label: '' }
+      } catch {
+        /* ignore */
+      }
+      return null
+    }
+
     function fillComposer(fromEl, text) {
       const editor = findComposer(fromEl) ?? findComposerGlobal()
       if (!editor) return false
@@ -1213,8 +1309,7 @@ window.__ModuleLoader__.load({
           label: fileName.replace(/\.md$/i, ''),
           path: rel,
           note,
-        })
-      }
+        })      }
 
       // 排序：目录在前（按名），文件在后（按名）
       const sortNode = (node) => {
@@ -1309,6 +1404,8 @@ window.__ModuleLoader__.load({
       /* ---------------- 扫描按钮 ---------------- */
       // cfg 只在点按钮时才需要；但提前拉一次，点击就能立刻用上。
       const [scanCfg, setScanCfg] = useState(null)
+      // 拖拽中显示提示（松手前告诉用户「拖到输入框可以引用」）
+      const [dragHint, setDragHint] = useState(false)
       // 'idle' | 'done' | 'fail'
       const [scanState, setScanState] = useState('idle')
 
@@ -1530,6 +1627,53 @@ window.__ModuleLoader__.load({
           alive = false
         }
       }, [terms, debounced, localMatches.length])
+
+      /* ---------------- 拖拽落点：把笔记引用插进输入栏 ---------------- */
+      // 挂在 document 上而不是面板上：用户可能把笔记拖到对话区任意位置，
+      // 只要落点在 composer 里就接受。拖拽结束后清掉提示。
+      useEffect(() => {
+        const onDragOver = (ev) => {
+          const types = ev?.dataTransfer?.types
+          if (!types) return
+          const isOurs =
+            Array.from(types).includes(KB_DRAG_TYPE) ||
+            Array.from(types).includes('text/plain')
+          if (!isOurs) return
+          // 必须 preventDefault，否则浏览器不认这个落点（drop 不会触发）
+          ev.preventDefault()
+          try {
+            ev.dataTransfer.dropEffect = 'copy'
+          } catch {
+            /* ignore */
+          }
+        }
+
+        const onDrop = (ev) => {
+          const payload = readDragPayload(ev)
+          setDragHint(false)
+          if (!payload) return
+          // 落点必须在 composer 里（拖到别处不处理，让浏览器自己走默认）
+          const target = ev.target
+          const inComposer =
+            target && typeof target.closest === 'function'
+              ? target.closest(COMPOSER_SELECTOR)
+              : null
+          if (!inComposer) return
+          ev.preventDefault()
+          dropNoteToComposer(inComposer, payload)
+        }
+
+        const onDragEnd = () => setDragHint(false)
+
+        document.addEventListener('dragover', onDragOver)
+        document.addEventListener('drop', onDrop)
+        document.addEventListener('dragend', onDragEnd)
+        return () => {
+          document.removeEventListener('dragover', onDragOver)
+          document.removeEventListener('drop', onDrop)
+          document.removeEventListener('dragend', onDragEnd)
+        }
+      }, [])
 
       /* ---------------- 搜索：最终列表 ---------------- */
       const visible = useMemo(() => {
@@ -1756,6 +1900,21 @@ window.__ModuleLoader__.load({
             style: pad,
             onClick: () => openNote(file.note),
             title: file.path,
+            // 可拖到输入栏引用（DSH 用 @path 语法）
+            draggable: true,
+            onDragStart: (ev) => {
+              const payload = dragPayloadOf(file, scanCfg?.vaultPath)
+              try {
+                ev.dataTransfer.effectAllowed = 'copy'
+                ev.dataTransfer.setData('text/plain', payload.text)
+                // 自定义类型：拖拽落点是我们自己的输入栏时优先读这个
+                ev.dataTransfer.setData(KB_DRAG_TYPE, JSON.stringify(payload))
+              } catch {
+                /* 老浏览器忽略 */
+              }
+              setDragHint(true)
+            },
+            onDragEnd: () => setDragHint(false),
           },
           h('span', { className: 'kb-caret-spacer' }),
           h('span', { className: 'kb-ico' }, h(DocIcon, null)),
@@ -2018,6 +2177,10 @@ window.__ModuleLoader__.load({
                     { className: 'kb-search-hint' },
                     bodyHitLoading ? '…' : `${visible.length} / ${total}`,
                   )
+                : null,
+              // 拖拽时提示可以落到输入框引用
+              dragHint
+                ? h('div', { className: 'kb-drag-hint' }, '拖到输入框可引用')
                 : null,
             ),
           ),
