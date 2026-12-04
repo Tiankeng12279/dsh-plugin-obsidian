@@ -1,0 +1,29 @@
+{
+  "name": "@local/dsh-plugin-obsidian",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Obsidian vault tools for DSH: frontmatter search, wikilink graph, backlinks, note read/write, index generation.",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "routes.js",
+    "shared",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  }
+}
