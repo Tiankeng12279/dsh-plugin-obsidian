@@ -1,10 +1,11 @@
 /**
  * routes.js — Host 端的 HTTP 路由（给 client.js 的 Web 面板取数据用）
  *
- * 三个只读路由：
+ * 四个只读路由：
  *   GET /api/obsidian/list              全部笔记元数据，按 updated 倒序
  *   GET /api/obsidian/note?path=<相对路径>  单篇笔记的 frontmatter + 正文
  *   GET /api/obsidian/search?q=<关键词>     标题/症状/标签/正文前 200 字匹配
+ *   GET /api/obsidian/config            vaultPath / sources / ignore（不含任何密钥）
  *
  * 约束：
  *   - 只读，不提供任何写操作（写仍然走 Host 工具 obsidian_write）
@@ -76,7 +77,7 @@ function byUpdatedDesc(a, b) {
 /**
  * 注册 /api/obsidian/* 前缀路由。
  * @param ctx Cordis Context（需要能拿到 webServer）
- * @param opts { vaultPath, ignore, indexFile }
+ * @param opts { vaultPath, ignore, indexFile, sources }
  * @returns { ok:true, dispose } 或 { ok:false, reason }
  */
 export function registerRoutes(ctx, opts) {
@@ -88,6 +89,17 @@ export function registerRoutes(ctx, opts) {
   const vaultPath = resolve(opts?.vaultPath ?? process.cwd())
   const ignore = Array.isArray(opts?.ignore) && opts.ignore.length > 0 ? opts.ignore : ['.obsidian', '.trash', 'node_modules', '.git']
   const indexFile = opts?.indexFile ?? 'INDEX.md'
+
+  /**
+   * 只读来源列表：只取 name + path，且剔除主库本身。
+   * 面板用它拼「扫描工作区」提示词里的路径清单。
+   * 刻意不包含任何配置里的其他字段（避免把密钥之类漏出去）。
+   */
+  const sourceList = Array.isArray(opts?.sources)
+    ? opts.sources
+        .filter((s) => s && typeof s.path === 'string' && s.path.trim() && !s.primary)
+        .map((s) => ({ name: String(s.name ?? ''), path: String(s.path) }))
+    : []
 
   const guardVault = () => {
     if (!existsSync(vaultPath)) throw new Error(`vault 不存在：${vaultPath}`)
@@ -192,6 +204,17 @@ export function registerRoutes(ctx, opts) {
           .map(toMeta)
           .sort(byUpdatedDesc)
         return sendJson(res, 200, rows)
+      }
+
+      /* ---------------- /config ---------------- */
+      // 只读的配置快照：面板用它拼「扫描工作区」提示词里的路径清单。
+      // 只回 vaultPath / sources(name+path) / ignore，不含任何密钥。
+      if (route === '/config') {
+        return sendJson(res, 200, {
+          vaultPath,
+          sources: sourceList,
+          ignore,
+        })
       }
 
       return sendError(res, 404, `未知路由：${route}`)

@@ -31,6 +31,21 @@ window.__ModuleLoader__.load({
     // 标签页上限：超过就替换最旧的
     const MAX_TABS = 5
 
+    // 扫描按钮的「已填入 / 未找到输入框」提示定时器（模块级：跨渲染保持）
+    let scanFlashTimer = null
+
+    /**
+     * composer 的查找选择器。
+     *
+     * DSH 的 composer 是 ComposerContentEditable 渲染的 div，带
+     * `data-composer-input` 属性；它的 contenteditable 是**布尔值**
+     * （editor !== null && editable），所以没有活跃 session 或正在流式输出时
+     * 属性会是 contenteditable="false" —— 只用 [contenteditable="true"]
+     * 会漏掉它。data-composer-input 是稳定锚点，优先用它。
+     */
+    const COMPOSER_SELECTOR =
+      '[data-composer-input], [contenteditable="true"], [contenteditable=""], textarea'
+
     /* ---------------------------------------------------------------- */
     /* 样式                                                              */
     /* 只用 DSH 主题变量，不写死颜色。                                   */
@@ -79,6 +94,23 @@ window.__ModuleLoader__.load({
 .kb-side-count{font-size:10.5px;color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary));
   font-variant-numeric:tabular-nums}
 .kb-spacer{flex:1 1 auto}
+
+/* 扫描工作区按钮 */
+.kb-scan{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;
+  height:24px;padding:0 7px;border-radius:6px;cursor:pointer;
+  font:inherit;font-size:10.5px;line-height:1;
+  color:var(--dsw-alias-label-secondary);
+  background:var(--dsw-alias-bg-layer-2);
+  border:1px solid var(--dsw-alias-border-l1);
+  white-space:nowrap;transition:color .14s ease,border-color .14s ease}
+.kb-scan:hover{color:var(--dsw-alias-label-primary);
+  border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,transparent)}
+.kb-scan:active{transform:translateY(.5px)}
+.kb-scan-done{color:var(--dsw-alias-brand-primary);
+  border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,transparent)}
+.kb-scan-fail{color:var(--dsw-alias-state-error-primary);
+  border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 55%,transparent)}
+.kb-scan-label{overflow:hidden;text-overflow:ellipsis}
 
 /* 文件树 */
 .kb-tree{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;
@@ -333,8 +365,31 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** 折叠三角：展开时朝下，折叠时朝右。 */
-    function CaretIcon(props) {
+    /** 扫描图标：一个放大镜 + 扫描线。 */
+    function ScanIcon() {
+      return h(
+        'svg',
+        {
+          width: 11,
+          height: 11,
+          viewBox: '0 0 24 24',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 2,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+          'aria-hidden': true,
+          style: { display: 'block', flex: '0 0 auto' },
+        },
+        h('path', { d: 'M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8' }),
+        h('path', { d: 'M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8' }),
+        h('path', { d: 'M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16' }),
+        h('path', { d: 'M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16' }),
+        h('path', { d: 'M9 12h6' }),
+      )
+    }
+
+    /** 折叠三角：展开时朝下，折叠时朝右。 */    function CaretIcon(props) {
       return h(
         'svg',
         {
@@ -820,6 +875,202 @@ window.__ModuleLoader__.load({
     }
 
     /* ---------------------------------------------------------------- */
+    /* 扫描工作区：把提示词写进对话输入框                                  */
+    /*                                                                   */
+    /* DSH 的 composer 是 shell 持有的 Lexical 编辑器（contenteditable     */
+    /* div），内部 setDraft 走 editor.update()，面板拿不到那个实例。       */
+    /* 唯一可行的路径是 DOM：找到 contenteditable → 光标移到末尾 →         */
+    /* document.execCommand('insertText')。execCommand 虽然废弃，但它是    */
+    /* Chromium 里唯一会派发 beforeinput 事件、能被 Lexical 接住的方式；   */
+    /* 直接改 textContent / value 不会进入 Lexical 的节点树，React 状态     */
+    /* 也不会更新。                                                       */
+
+    /** 从起点往上找 composer（最多 8 层，每层 querySelector）。 */
+    function findComposer(from) {
+      let node = from
+      for (let depth = 0; depth < 8 && node; depth += 1) {
+        if (typeof node.querySelector === 'function') {
+          const el = node.querySelector(COMPOSER_SELECTOR)
+          if (el) return el
+        }
+        node = node.parentElement
+      }
+      return null
+    }
+
+    /**
+     * 全局兜底查找：面板在侧栏/主区，composer 在对话区，祖先链可能不通。
+     * 排除面板自己的搜索框（type=search / kb-search-input）。
+     */
+    function findComposerGlobal() {
+      const all = document.querySelectorAll(COMPOSER_SELECTOR)
+      for (const el of all) {
+        if (el.classList && el.classList.contains('kb-search-input')) continue
+        if (el.getAttribute && el.getAttribute('type') === 'search') continue
+        return el
+      }
+      return null
+    }
+
+    /** 把光标放到编辑器末尾（contenteditable 与 textarea 两种路径）。 */
+    function caretToEnd(editor) {
+      try {
+        // 用 hasAttribute 判断而不是 isContentEditable：
+        // contenteditable="false" 的 Lexical 宿主 isContentEditable 是 false，
+        // 但它仍然是 composer，光标照样得按 contenteditable 方式放。
+        const isCe =
+          editor.isContentEditable === true ||
+          (editor.hasAttribute && editor.hasAttribute('data-composer-input')) ||
+          (editor.getAttribute && editor.getAttribute('contenteditable') !== null)
+        if (isCe) {
+          const range = document.createRange()
+          range.selectNodeContents(editor)
+          range.collapse(false)
+          const selection = window.getSelection()
+          if (selection) {
+            selection.removeAllRanges()
+            selection.addRange(range)
+          }
+        } else if (typeof editor.setSelectionRange === 'function') {
+          const end = String(editor.value ?? '').length
+          editor.setSelectionRange(end, end)
+        }
+      } catch {
+        /* 光标定位失败不致命：execCommand 仍会在当前选区插入 */
+      }
+    }
+
+    /**
+     * 用 paste 事件整段写入。
+     *
+     * 这是多行文本唯一可靠的路径：Lexical 的 paste handler 会把 text/plain
+     * 按 \n 拆成多个 paragraph 节点。而 execCommand('insertText') 会把 \n
+     * 当空白符吃掉，insertParagraph / insertLineBreak 在 Lexical 里多数
+     * 情况下返回 false（受它自己的命令注册表限制），所以逐行插入会丢换行。
+     *
+     * 成功判定用 defaultPrevented：Lexical 接管 paste 时会调 preventDefault
+     * 并异步写入 DOM，所以当场读 textContent 是**旧的**——按内容变化判断会
+     * 误判失败，导致又跑一遍兜底、文本被插两遍。
+     *
+     * @returns {boolean} 是否已被编辑器接管
+     */
+    function pasteMultiline(editor, text) {
+      try {
+        const dt = new DataTransfer()
+        dt.setData('text/plain', text)
+        const ev = new ClipboardEvent('paste', {
+          clipboardData: dt,
+          bubbles: true,
+          cancelable: true,
+        })
+        editor.dispatchEvent(ev)
+        // 被 preventDefault = handler 接住了（Lexical 就是这条路径）。
+        // 没被 preventDefault 说明没人处理，交给逐行兜底。
+        return ev.defaultPrevented === true
+      } catch {
+        return false
+      }
+    }
+
+    /**
+     * 逐行插入（paste 不可用时的兜底）。
+     * Lexical 对一次 insertText 里含 \n 的处理不可靠（会把换行吃掉），
+     * 所以按行拆分，换行单独用 insertParagraph / insertLineBreak。
+     * @returns {boolean} 是否至少插入了内容
+     */
+    function insertMultiline(editor, text) {
+      // 同 caretToEnd：不能只看 isContentEditable，Lexical 宿主可能是
+      // contenteditable="false" 但依然按 contenteditable 处理换行。
+      const isCe =
+        editor.isContentEditable === true ||
+        (editor.hasAttribute && editor.hasAttribute('data-composer-input')) ||
+        (editor.getAttribute && editor.getAttribute('contenteditable') !== null)
+      const lines = String(text).split('\n')
+      let wrote = false
+      for (let i = 0; i < lines.length; i += 1) {
+        if (i > 0) {
+          // Lexical 的 contenteditable 里用 insertParagraph 更稳；
+          // textarea 走 insertText('\n')
+          let ok = false
+          try {
+            ok = isCe
+              ? document.execCommand('insertParagraph', false)
+              : document.execCommand('insertText', false, '\n')
+          } catch {
+            ok = false
+          }
+          if (!ok) {
+            try {
+              document.execCommand('insertLineBreak', false)
+            } catch {
+              /* ignore */
+            }
+          }
+        }
+        const line = lines[i]
+        if (line === '') continue
+        let ok = false
+        try {
+          ok = document.execCommand('insertText', false, line)
+        } catch {
+          ok = false
+        }
+        if (ok) wrote = true
+      }
+      return wrote
+    }
+
+    /**
+     * 把一段文本填进对话输入框（只填不发）。
+     * @returns {boolean} 成功与否
+     */
+    function fillComposer(fromEl, text) {
+      const editor = findComposer(fromEl) ?? findComposerGlobal()
+      if (!editor) return false
+
+      try {
+        if (typeof editor.focus === 'function') editor.focus()
+      } catch {
+        /* ignore */
+      }
+      // 焦点没拿到时 execCommand 会返回 false，这里不必中断，下面按返回值判断
+      caretToEnd(editor)
+
+      try {
+        // 优先 paste：多行换行能正确变成多个 paragraph。
+        // 失败（ClipboardEvent 被禁 / Lexical 没接住）再退回逐行 execCommand。
+        if (pasteMultiline(editor, text)) return true
+        return insertMultiline(editor, text)
+      } catch {
+        return false
+      }
+    }
+
+    /** 拼「扫描工作区」提示词。路径来自 /config，不硬编码。 */    function buildScanPrompt(cfg) {
+      const sources = Array.isArray(cfg?.sources) ? cfg.sources : []
+      const paths = sources
+        .map((s) => String(s?.path ?? '').trim())
+        .filter(Boolean)
+
+      const list = paths.length > 0 ? paths.map((p) => `- ${p}`).join('\n') : '- （配置里没有只读来源）'
+
+      return [
+        '扫描这些工作区，找出值得录进知识库的文档：',
+        '',
+        list,
+        '',
+        '用 obsidian_scan 工具（roots 传上面这些路径），然后：',
+        '1. 按「下次遇到同样情况能不能直接用上」这个标准筛，不要看文件大小和关键词',
+        '2. 排除：发布说明、构建文档、交付验收报告、商店文案、项目 README、清理记录',
+        '3. 分成三档告诉我：必录（含可复用判据/命令/坑）、可选（需判断）、不录（过程产物）',
+        '4. 每篇说明理由，一句话就够',
+        '5. 不要自动导入，等我确认',
+        '',
+        '已知已经录过的（跳过）：ikbc HID 协议、8BitDo 逆向、XIBERIA 电量协议。',
+      ].join('\n')
+    }
+
+    /* ---------------------------------------------------------------- */
     /* 文件树                                                            */
 
     /**
@@ -887,7 +1138,9 @@ window.__ModuleLoader__.load({
     /* ---------------------------------------------------------------- */
     /* 主面板                                                            */
 
-    function KBView() {
+    function KBView(props) {
+      // 由 apply 注入：切回对话视图（selectPanel(null)）
+      const showConversation = props?.showConversation ?? null
       const [notes, setNotes] = useState(null)
       const [listError, setListError] = useState(null)
       const [activePath, setActivePath] = useState(null)
@@ -948,6 +1201,76 @@ window.__ModuleLoader__.load({
           alive = false
         }
       }, [reloadTick])
+
+      /* ---------------- 扫描按钮 ---------------- */
+      // cfg 只在点按钮时才需要；但提前拉一次，点击就能立刻用上。
+      const [scanCfg, setScanCfg] = useState(null)
+      // 'idle' | 'done' | 'fail'
+      const [scanState, setScanState] = useState('idle')
+
+      useEffect(() => {
+        let alive = true
+        getJson(`${API}/config`)
+          .then((data) => {
+            if (alive) setScanCfg(data)
+          })
+          .catch(() => {
+            // 拿不到配置不阻塞面板；点按钮时再试一次
+            if (alive) setScanCfg(null)
+          })
+        return () => {
+          alive = false
+        }
+      }, [])
+
+      const flashScan = useCallback((state, ms) => {
+        setScanState(state)
+        if (scanFlashTimer) clearTimeout(scanFlashTimer)
+        scanFlashTimer = setTimeout(() => {
+          scanFlashTimer = null
+          setScanState('idle')
+        }, ms)
+      }, [])
+
+      const onScanClick = useCallback(
+        (event) => {
+          const fromEl = event?.currentTarget ?? null
+
+          const attempt = (cfg, tries) => {
+            const ok = fillComposer(fromEl, buildScanPrompt(cfg))
+            if (ok) {
+              flashScan('done', 1500)
+              return
+            }
+            // composer 可能还没挂载（刚切回对话，React 还在渲染）：再等一轮
+            if (tries > 0) {
+              setTimeout(() => attempt(cfg, tries - 1), 120)
+              return
+            }
+            flashScan('fail', 2000)
+          }
+
+          const start = (cfg) => {
+            // 面板占着 main 插槽时 conversation 是卸载的，composer 不在 DOM 里。
+            // 先切回对话视图，让 composer 挂载出来，再填。
+            showConversation?.()
+            // 切视图后 React 需要一帧挂载 + Lexical 初始化，给几次重试窗口
+            setTimeout(() => attempt(cfg, 6), 90)
+          }
+
+          if (scanCfg) {
+            start(scanCfg)
+            return
+          }
+          getJson(`${API}/config`)
+            .then((cfg) => {
+              setScanCfg(cfg)
+              start(cfg)
+            })
+            .catch(() => flashScan('fail', 2000))
+        },
+        [scanCfg, flashScan, showConversation],
+      )
 
       /* ---------------- 搜索：防抖 ---------------- */
       // 200ms 内连打不触发；输入清空时立刻同步，避免「清空了列表还停着」。
@@ -1329,6 +1652,26 @@ window.__ModuleLoader__.load({
               { className: 'kb-side-head' },
               h('h3', { className: 'kb-side-title' }, LABEL),
               h('span', { className: 'kb-side-count' }, `${count}`),
+              h('span', { className: 'kb-spacer' }),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className:
+                    'kb-scan' +
+                    (scanState === 'fail' ? ' kb-scan-fail' : '') +
+                    (scanState === 'done' ? ' kb-scan-done' : ''),
+                  onClick: onScanClick,
+                  title: '扫描工作区（把提示词填进输入框，不自动发送）',
+                  'aria-label': '扫描工作区',
+                },
+                h(ScanIcon, null),
+                h(
+                  'span',
+                  { className: 'kb-scan-label' },
+                  scanState === 'done' ? '已填入' : scanState === 'fail' ? '未找到输入框' : '扫描',
+                ),
+              ),
             ),
             h(
               'div',
@@ -1477,8 +1820,26 @@ window.__ModuleLoader__.load({
     /* 注册                                                              */
 
     return {
-      inject: ['slots'],
+      inject: ['slots', 'layout'],
       apply(ctx) {
+        // layout 服务：selectPanel(null) 切回对话视图。
+        // 面板占着 main 插槽时 conversation 是卸载状态，composer 根本不在 DOM 里，
+        // 所以填字之前必须先切回去。
+        let layoutApi = null
+        try {
+          layoutApi = ctx.layout ?? null
+        } catch {
+          layoutApi = null
+        }
+        const showConversation = () => {
+          try {
+            layoutApi?.selectPanel?.(null)
+            return true
+          } catch {
+            return false
+          }
+        }
+
         const disposers = [
           ctx.slots.inject('sidebar.panellist', () =>
             ctx.slots.register(
@@ -1487,7 +1848,9 @@ window.__ModuleLoader__.load({
             ),
           ),
           ctx.slots.inject('main', () =>
-            ctx.slots.register({ name: 'main', key: PANEL }, KBView),
+            ctx.slots.register({ name: 'main', key: PANEL }, (props) =>
+              h(KBView, { ...props, showConversation }),
+            ),
           ),
         ]
         return () => {

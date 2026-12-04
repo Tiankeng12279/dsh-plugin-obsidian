@@ -139,6 +139,17 @@ mod.apply({
 })
 if (!KBView) { console.log('FAIL 没抓到 KBView'); process.exit(1) }
 
+// 注册出来的是 wrapper（h(KBView, { ...props, showConversation })），
+// 测试里要直接跑真实组件，所以解包一次。
+{
+  const wrapped = KBView
+  KBView = () => {
+    const el = wrapped({})
+    // wrapper 返回 h(KBView, props)，type 就是真组件
+    return typeof el?.type === 'function' ? el.type(el.props) : el
+  }
+}
+
 /* ---------- 渲染驱动 ---------- */
 async function renderRounds(maxRounds = 40) {
   let tree = null
@@ -221,24 +232,40 @@ let tree = await renderRounds()
 /* ================= 2. 文件树 ================= */
 console.log('\n=== 2. 文件树结构 ===')
 {
+  // 从 vault 真实数一遍，避免写死数字（笔记会增减）
+  const countMd = (dir) => {
+    let n = 0
+    const walk = (d) => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        if (e.isDirectory()) walk(`${d}/${e.name}`)
+        else if (e.name.endsWith('.md') && !e.name.startsWith('_') && e.name !== 'INDEX.md') n += 1
+      }
+    }
+    walk(dir)
+    return n
+  }
+  const realChangqing = countMd(`${VAULT}/常青`)
+  const realGuidang = countMd(`${VAULT}/归档`)
+  const realTotal = realChangqing + realGuidang
+
   const nodes = findClass(tree, 'kb-node')
   check('有树节点', nodes.length > 0, String(nodes.length))
   const labels = nodes.map((n) => textOf(findClass(n, 'kb-node-label')[0] ?? n))
   check('有「常青」文件夹', labels.includes('常青'), labels.slice(0, 5).join(' | '))
   check('有「归档」文件夹', labels.includes('归档'), labels.slice(0, 5).join(' | '))
-  // 计数
+  // 计数（跟真实目录对比，不写死）
   const changqing = nodes.find((n) => textOf(findClass(n, 'kb-node-label')[0] ?? n) === '常青')
   const cn = changqing ? textOf(findClass(changqing, 'kb-node-n')[0] ?? { children: [] }) : ''
-  check('常青显示 (9)', cn === '(9)', cn)
+  check(`常青显示 (${realChangqing})`, cn === `(${realChangqing})`, cn)
   const guidang = nodes.find((n) => textOf(findClass(n, 'kb-node-label')[0] ?? n) === '归档')
   const gn = guidang ? textOf(findClass(guidang, 'kb-node-n')[0] ?? { children: [] }) : ''
-  check('归档显示 (1)', gn === '(1)', gn)
+  check(`归档显示 (${realGuidang})`, gn === `(${realGuidang})`, gn)
 
   // 文件名不带 .md
   const fileLabels = labels.filter((l) => l && !['常青', '归档'].includes(l))
   check('文件名不带 .md 后缀', !fileLabels.some((l) => l.endsWith('.md')), fileLabels.slice(0, 3).join(' | '))
   check('有 mc-依赖冲突', fileLabels.includes('mc-依赖冲突'), fileLabels.join(' | '))
-  check('文件总数 10', fileLabels.length === 10, String(fileLabels.length))
+  check(`文件总数 ${realTotal}`, fileLabels.length === realTotal, String(fileLabels.length))
 }
 
 /* ================= 3. 折叠 ================= */
@@ -485,16 +512,17 @@ console.log('\n=== 11. 搜索过滤文件树 ===')
   check('只剩 1 个文件', files.length === 1, files.join(' | '))
   check('是 mc-模组加载CME', files[0] === 'mc-模组加载CME', files[0] ?? '-')
   const hint = findClass(tree, 'kb-search-hint')
-  check('计数 1 / 10', textOf(hint[0]) === '1 / 10', hint[0] ? textOf(hint[0]) : '-')
+  const totalNotes = (await (await fetch(`http://127.0.0.1:${PORT}/api/obsidian/list`)).json()).length
+  check(`计数 1 / ${totalNotes}`, textOf(hint[0]) === `1 / ${totalNotes}`,
+    hint[0] ? textOf(hint[0]) : '-')
 
   // 清空
   findClass(tree, 'kb-search-clear')[0].props.onClick()
   tree = await renderRounds()
-  check('清空后恢复 10 个文件',
-    findClass(tree, 'kb-node').filter(
-      (n) => !textOf(findClass(n, 'kb-node-n')[0] ?? { children: [] }),
-    ).length === 10,
-    String(findClass(tree, 'kb-node').length))
+  const fileNodes = findClass(tree, 'kb-node').filter(
+    (n) => !textOf(findClass(n, 'kb-node-n')[0] ?? { children: [] }),
+  )
+  check(`清空后恢复 ${totalNotes} 个文件`, fileNodes.length === totalNotes, String(fileNodes.length))
 }
 
 /* ================= 12. 搜索时正文保持 ================= */

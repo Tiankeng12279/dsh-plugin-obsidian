@@ -269,7 +269,7 @@ export function apply(ctx, config) {
   // 拿不到就静默降级——工具照常可用，只是面板没数据。
   const wireRoutes = (target) => {
     try {
-      const result = registerRoutes(target, { vaultPath, ignore, indexFile })
+      const result = registerRoutes(target, { vaultPath, ignore, indexFile, sources })
       if (result.ok) {
         ctx.effect(() => () => {
           try {
