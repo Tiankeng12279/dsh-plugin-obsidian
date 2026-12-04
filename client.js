@@ -205,6 +205,18 @@ window.__ModuleLoader__.load({
 /* 左栏底部：搜索 */
 .kb-side-foot{flex:0 0 auto;padding:8px 8px 10px;
   border-top:1px solid var(--dsw-alias-border-l1)}
+/* 右侧栏「知识库」tab：和主面板同一个树，但整列铺满 */
+.kb-side-pane{display:flex;flex-direction:column;height:100%;min-height:0;
+  font:inherit;font-size:12px;
+  color:var(--dsw-alias-label-primary)}
+.kb-side-search{flex:0 0 auto;padding:8px 8px 6px}
+.kb-side-tree{flex:1 1 auto;min-height:0;overflow-y:auto;
+  padding:2px 6px 10px}
+/* 右侧栏的空态/加载态：整列居中，淡灰，不顶在左上角 */
+.kb-side-msg{display:flex;align-items:center;justify-content:center;
+  height:100%;min-height:120px;padding:24px 16px;
+  font-size:12px;line-height:1.7;text-align:center;
+  color:var(--dsw-alias-label-secondary);opacity:.7}
 .kb-search-box{position:relative;display:flex;align-items:center}
 .kb-search-input{width:100%;height:30px;font:inherit;font-size:12px;
   padding:0 26px 0 9px;border-radius:7px;
@@ -2275,32 +2287,165 @@ window.__ModuleLoader__.load({
       const cleanups = []
       try {
         const tabs = ctx.sidebarRightTabs ?? ctx.get?.('sidebarRightTabs')
-        if (!tabs?.register) return () => {}
+        // 排查用：注册表拿不到时在控制台留一行，方便定位
+        if (!tabs?.register) {
+          try {
+            console.warn(
+              '[obsidian] sidebarRightTabs 不可用，跳过「开始」页卡片。',
+              'ctx.sidebarRightTabs =', ctx.sidebarRightTabs,
+              'ctx.get =', typeof ctx.get,
+            )
+          } catch {
+            /* ignore */
+          }
+          return () => {}
+        }
 
         const TYPE_ID = `${PANEL}-guide`
 
-        // tab 主体：一挂载就切到知识库主面板。
-        // 卡片是入口，不是另一个视图——所以这里只做「切过去」这一件事，
-        // 留一句提示防止切不过去时白屏。
+        /**
+         * 右侧栏 tab 主体：知识库文件树。
+         *
+         * 照 dsh-client-ui-sidebar-files 的做法：自己取数据、自己渲染树，
+         * 不跳转到主面板 —— 用户要的是「在这里就能翻」。
+         *
+         * 数据来自插件的 /api/obsidian/list（和主面板同一个接口），
+         * 所以两边看到的内容永远一致。
+         */
         const KBCardPane = () => {
+          const [rows, setRows] = useState(null)
+          const [vaultPath, setVaultPath] = useState('')
+          const [error, setError] = useState(null)
+          const [collapsed, setCollapsed] = useState({})
+          const [filter, setFilter] = useState('')
+          const [activePath, setActivePath] = useState('')
+
+          // 拉列表（/list 直接返回数组，不是 {notes}）
           useEffect(() => {
-            try {
-              layoutApi?.selectPanel?.(PANEL)
-            } catch {
-              /* ignore */
+            let alive = true
+            getJson(`${API}/list`)
+              .then((data) => {
+                if (!alive) return
+                setRows(Array.isArray(data) ? data : [])
+              })
+              .catch((err) => {
+                if (alive) setError(String(err?.message ?? err))
+              })
+            // vaultPath 单独取：拖拽生成引用要用绝对路径
+            getJson(`${API}/config`)
+              .then((cfg) => {
+                if (alive) setVaultPath(String(cfg?.vaultPath ?? ''))
+              })
+              .catch(() => {
+                /* 拿不到就退化成相对引用 */
+              })
+            return () => {
+              alive = false
             }
           }, [])
+
+          const tree = useMemo(() => {
+            if (!Array.isArray(rows)) return null
+            const terms = splitTerms(filter)
+            const visible =
+              terms.length === 0 ? rows : rows.filter((n) => matchLocal(n, terms))
+            return buildTree(visible)
+          }, [rows, filter])
+
+          const toggleDir = useCallback((path) => {
+            setCollapsed((prev) => ({ ...prev, [path]: !prev[path] }))
+          }, [])
+
+          // 空态/加载态：包在 kb-side-pane 里，靠 flex:1 撑满整列再居中，
+          // 否则 height:100% 在 auto 高度的父级里不生效，文字还是贴在左上。
+          const centered = (text) =>
+            h(
+              'div',
+              { className: 'kb-side-pane' },
+              h('style', null, CSS),
+              h('div', { className: 'kb-side-msg' }, text),
+            )
+
+          if (error) return centered(`读不到笔记：${error}`)
+          if (!tree) return centered('正在读取…')
+
+          const renderNode = (item, depth) => {
+            const pad = { paddingLeft: 6 + depth * 13 }
+
+            if (item.kind === 'dir') {
+              const dir = item.node
+              const isOpen = !collapsed[dir.path]
+              return h(
+                'div',
+                { key: `d:${dir.path}` },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'kb-node',
+                    style: pad,
+                    onClick: () => toggleDir(dir.path),
+                    'aria-expanded': isOpen,
+                    title: dir.path,
+                  },
+                  h('span', { className: 'kb-caret' }, h(CaretIcon, { open: isOpen })),
+                  h('span', { className: 'kb-ico' }, h(FolderIcon, null)),
+                  h('span', { className: 'kb-node-label' }, dir.name),
+                  h('span', { className: 'kb-node-n' }, `(${countFiles(dir)})`),
+                ),
+                isOpen ? childrenOf(dir).map((c) => renderNode(c, depth + 1)) : null,
+              )
+            }
+
+            const file = item.node
+            const isOn = file.path === activePath
+            return h(
+              'button',
+              {
+                key: `f:${file.path}`,
+                type: 'button',
+                className: `kb-node${isOn ? ' kb-node-on' : ''}`,
+                style: pad,
+                onClick: () => setActivePath(file.path),
+                title: file.path,
+                draggable: true,
+                onDragStart: (ev) => {
+                  const payload = dragPayloadOf(file, vaultPath)
+                  try {
+                    ev.dataTransfer.effectAllowed = 'copy'
+                    ev.dataTransfer.setData('text/plain', payload.text)
+                    ev.dataTransfer.setData(KB_DRAG_TYPE, JSON.stringify(payload))
+                  } catch {
+                    /* ignore */
+                  }
+                },
+              },
+              h('span', { className: 'kb-caret-spacer' }),
+              h('span', { className: 'kb-ico' }, h(DocIcon, null)),
+              h('span', { className: 'kb-node-label' }, file.label),
+            )
+          }
+
           return h(
             'div',
-            {
-              style: {
-                padding: '18px 16px',
-                fontSize: '12.5px',
-                lineHeight: 1.7,
-                color: 'var(--dsw-alias-label-secondary)',
-              },
-            },
-            '正在打开知识库…',
+            { className: 'kb-side-pane' },
+            h('style', null, CSS),
+            h('div', { className: 'kb-side-search' }, [
+              h('input', {
+                key: 'q',
+                className: 'kb-search-input',
+                type: 'search',
+                value: filter,
+                placeholder: '按文件名搜索…',
+                'aria-label': '搜索笔记',
+                onChange: (e) => setFilter(e.target.value),
+              }),
+            ]),
+            h(
+              'div',
+              { className: 'kb-side-tree' },
+              childrenOf(tree).map((c) => renderNode(c, 0)),
+            ),
           )
         }
 
@@ -2321,14 +2466,33 @@ window.__ModuleLoader__.load({
           ],
         })
         cleanups.push(disposeType)
+        try {
+          console.log(`[obsidian] 已注册「开始」页卡片 kind=${TYPE_ID}`)
+        } catch {
+          /* ignore */
+        }
 
         // 2) 注册 tab 内容（key 必须等于 tab type 的 id）
+        // 2) 注册 tab 内容。
+        // 插槽名是 sidebar.right.pane.tab（不是 sidebar.right.tab.entry —— 那是
+        // 「开始」页卡片本体的替换位）。key 必须等于 tab type 的 id，
+        // 因为 TabSlot 用 renderSlot(seat, {}, { entryKey: definition.id }) 派发。
+        // 缺这一步 tab 会显示「这类内容还没有可用的查看方式」。
         if (ctx.slots?.inject) {
           cleanups.push(
-            ctx.slots.inject('sidebar.right.tab.entry', () =>
+            ctx.slots.inject('sidebar.right.pane.tab', () =>
               ctx.slots.register(
-                { name: 'sidebar.right.tab.entry', key: TYPE_ID },
+                { name: 'sidebar.right.pane.tab', key: TYPE_ID },
                 KBCardPane,
+              ),
+            ),
+          )
+          // 标题位也注册一份，否则 tab 名靠打开时捕获的值，改语言后不更新
+          cleanups.push(
+            ctx.slots.inject('sidebar.right.pane.tab.title', () =>
+              ctx.slots.register(
+                { name: 'sidebar.right.pane.tab.title', key: TYPE_ID },
+                () => h('span', null, LABEL),
               ),
             ),
           )
@@ -2355,7 +2519,10 @@ window.__ModuleLoader__.load({
     /* 注册                                                              */
 
     return {
-      inject: ['slots', 'layout'],
+      // sidebarRightTabs：右侧栏 tab 注册表，用来在「开始」页加卡片。
+      // 必须在这里声明，否则 ctx.sidebarRightTabs 取不到（服务通过
+      // ctx.reflect.provide 暴露，未经 inject 的属性访问拿不到）。
+      inject: ['slots', 'layout', 'sidebarRightTabs'],
       apply(ctx) {
         // layout 服务：selectPanel(null) 切回对话视图。
         // 面板占着 main 插槽时 conversation 是卸载状态，composer 根本不在 DOM 里，

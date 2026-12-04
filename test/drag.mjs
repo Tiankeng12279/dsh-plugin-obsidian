@@ -355,10 +355,19 @@ t('卡片有 title / description / icon', () => {
   ok(seg.includes('icon:'), '缺 icon')
 })
 
-t('tab 内容走 sidebar.right.tab.entry（不是 render 字段）', () => {
+// tab 内容必须注册到 sidebar.right.pane.tab。
+// TabSlot 用 renderSlot(seat, {}, { entryKey: definition.id }) 派发，
+// seat 就是 "sidebar.right.pane.tab"；注册错插槽会让 tab 显示
+// 「这类内容还没有可用的查看方式」——这个坑踩过一次，锁死它。
+t('tab 内容注册到 sidebar.right.pane.tab', () => {
   const seg = guideCardSrc()
-  ok(seg.includes("'sidebar.right.tab.entry'"), '插槽名不对')
+  ok(seg.includes("'sidebar.right.pane.tab'"), '插槽名不对')
+  ok(!seg.includes("'sidebar.right.tab.entry'"), 'sidebar.right.tab.entry 是卡片替换位，不是 tab 内容位')
   ok(!/\brender:\s*\(/.test(seg), 'tab type 没有 render 字段，不该用')
+})
+
+t('标题位也注册（sidebar.right.pane.tab.title）', () => {
+  ok(guideCardSrc().includes("'sidebar.right.pane.tab.title'"), '缺标题位注册')
 })
 
 t('tab 内容 key 对上 tab type id', () => {
@@ -367,8 +376,45 @@ t('tab 内容 key 对上 tab type id', () => {
   ok(seg.includes('id: TYPE_ID'), 'tab type id 不是 TYPE_ID')
 })
 
-t('点卡片切到知识库主面板', () => {
-  ok(guideCardSrc().includes('selectPanel?.(PANEL)'), '没切到 PANEL')
+// 右侧栏 tab 是内嵌的树，不是跳转。用户明确要「像文件 tab 那样」。
+t('tab 里内嵌文件树（不跳转主面板）', () => {
+  const seg = guideCardSrc()
+  ok(seg.includes('kb-side-tree'), '没有树容器')
+  ok(seg.includes('buildTree('), '没复用 buildTree')
+  ok(seg.includes('childrenOf('), '没复用 childrenOf')
+  ok(!seg.includes('selectPanel?.(PANEL)'), '不该再跳转主面板')
+})
+
+t('树节点可拖拽引用', () => {
+  const seg = guideCardSrc()
+  ok(seg.includes('draggable: true'), '节点不可拖')
+  ok(seg.includes('KB_DRAG_TYPE'), '没写自定义 MIME')
+  ok(seg.includes('dragPayloadOf('), '没复用拖拽载荷')
+})
+
+t('树里有搜索框', () => {
+  const seg = guideCardSrc()
+  ok(seg.includes('kb-side-search'), '缺搜索区')
+  ok(seg.includes('kb-search-input'), '缺输入框')
+})
+
+// 空态原来贴在左上角，很突兀。要求：上下左右居中 + 淡灰。
+t('空态居中且淡灰', () => {
+  const i = CLIENT.indexOf('.kb-side-msg{')
+  ok(i > 0, '找不到 .kb-side-msg 样式')
+  const seg = CLIENT.slice(i, i + 260)
+  ok(seg.includes('align-items:center'), '没垂直居中')
+  ok(seg.includes('justify-content:center'), '没水平居中')
+  ok(seg.includes('text-align:center'), '文字没居中')
+  ok(seg.includes('--dsw-alias-label-secondary'), '不是淡灰')
+  ok(/opacity:\s*\.\d+/.test(seg), '没有降低不透明度')
+})
+
+// height:100% 在 auto 高度的父级里不生效 —— 空态必须包在撑满整列的容器里。
+t('空态包在撑满整列的容器里', () => {
+  const seg = guideCardSrc()
+  ok(seg.includes('const centered ='), '没有统一的空态包装')
+  ok(/centered\(/.test(seg), '空态没走包装')
 })
 
 t('服务缺失时静默跳过', () => {
