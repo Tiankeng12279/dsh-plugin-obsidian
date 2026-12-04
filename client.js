@@ -385,6 +385,9 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** 「开始」页卡片用的图标：复用书本图标。 */
+    const GuideCardIcon = PanelIcon
+
     /** 文件夹图标。 */
     function FolderIcon() {
       return h(
@@ -2250,6 +2253,105 @@ window.__ModuleLoader__.load({
     }
 
     /* ---------------------------------------------------------------- */
+    /* 「开始」页卡片                                                     */
+
+    /**
+     * 在右侧栏「开始」页（guide tab）加一张知识库卡片。
+     *
+     * 机制（从 app.asar 的 dsh-client-ui-sidebar-right 里挖出来的）：
+     * - 「开始」页的卡片列表 = 所有 tab type 的 `guide` 字段拍平后按 order 排序
+     *   （`guideEntries = cached.flatMap(d => d.guide.map(e => ({...e, kind: d.kind})))`）
+     * - 点卡片固定走 `tab.actions.openTab(entry.kind, { replaceTab: true })`，
+     *   所以**必须注册一个 kind**，否则点了没反应
+     * - 注册表是 `ctx.sidebarRightTabs.register(definition)`
+     *
+     * 我们让这个 kind 一打开就切回知识库主面板：卡片是入口，不是另一个视图。
+     * 切不过去（比如 layout 服务缺失）就让 tab 显示一句提示，不留白屏。
+     *
+     * @returns 卸载函数（可能为空）
+     */
+    function registerGuideCard(ctx, layoutApi) {
+      let disposed = false
+      const cleanups = []
+      try {
+        const tabs = ctx.sidebarRightTabs ?? ctx.get?.('sidebarRightTabs')
+        if (!tabs?.register) return () => {}
+
+        const TYPE_ID = `${PANEL}-guide`
+
+        // tab 主体：一挂载就切到知识库主面板。
+        // 卡片是入口，不是另一个视图——所以这里只做「切过去」这一件事，
+        // 留一句提示防止切不过去时白屏。
+        const KBCardPane = () => {
+          useEffect(() => {
+            try {
+              layoutApi?.selectPanel?.(PANEL)
+            } catch {
+              /* ignore */
+            }
+          }, [])
+          return h(
+            'div',
+            {
+              style: {
+                padding: '18px 16px',
+                fontSize: '12.5px',
+                lineHeight: 1.7,
+                color: 'var(--dsw-alias-label-secondary)',
+              },
+            },
+            '正在打开知识库…',
+          )
+        }
+
+        // 1) 注册 tab type：提供 guide 卡片 + 声明 kind
+        const disposeType = tabs.register({
+          id: TYPE_ID,
+          kind: TYPE_ID,
+          multiple: false,
+          title: () => LABEL,
+          guide: [
+            {
+              id: 'open',
+              order: 15,
+              title: () => LABEL,
+              description: () => '搜索笔记、扫描工作区、同步到 GitHub',
+              icon: GuideCardIcon,
+            },
+          ],
+        })
+        cleanups.push(disposeType)
+
+        // 2) 注册 tab 内容（key 必须等于 tab type 的 id）
+        if (ctx.slots?.inject) {
+          cleanups.push(
+            ctx.slots.inject('sidebar.right.tab.entry', () =>
+              ctx.slots.register(
+                { name: 'sidebar.right.tab.entry', key: TYPE_ID },
+                KBCardPane,
+              ),
+            ),
+          )
+        }
+
+        return () => {
+          if (disposed) return
+          disposed = true
+          for (const fn of cleanups) {
+            try {
+              fn?.()
+            } catch {
+              /* ignore */
+            }
+          }
+        }
+      } catch {
+        // 注册表不存在 / 字段不匹配：静默跳过，不影响其余功能
+        return () => {}
+      }
+    }
+
+    /* ---------------------------------------------------------------- */
     /* 注册                                                              */
 
     return {
@@ -2285,6 +2387,12 @@ window.__ModuleLoader__.load({
               h(KBView, { ...props, showConversation }),
             ),
           ),
+          // 「开始」页（右侧栏 guide tab）加一张知识库卡片。
+          // 卡片来自 tab type 的 guide 字段：点它走 openTab(kind)，
+          // 所以必须注册一个 kind 才能真正响应点击。
+          // 我们让这个 kind 的 tab 一打开就切到知识库主面板——
+          // 卡片是入口，不是另一个视图。
+          registerGuideCard(ctx, layoutApi),
         ]
         return () => {
           for (const dispose of disposers) {

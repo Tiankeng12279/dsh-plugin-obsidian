@@ -318,6 +318,72 @@ t('kb-drag-hint 无硬编码颜色', () => {
   ok(!/rgb\(/.test(seg), '有 rgb()')
 })
 
+/* ================= 8. 「开始」页卡片 ================= */
+console.log('\n=== 8. 开始页卡片 ===')
+
+/** 取 registerGuideCard 函数体（花括号配对）。 */
+function guideCardSrc() {
+  const start = CLIENT.indexOf('function registerGuideCard(')
+  if (start < 0) throw new Error('找不到 registerGuideCard')
+  let depth = 0
+  for (let i = CLIENT.indexOf('{', start); i < CLIENT.length; i += 1) {
+    if (CLIENT[i] === '{') depth += 1
+    else if (CLIENT[i] === '}') {
+      depth -= 1
+      if (depth === 0) return CLIENT.slice(start, i + 1)
+    }
+  }
+  throw new Error('花括号不配对')
+}
+
+t('有 registerGuideCard', () => ok(CLIENT.includes('function registerGuideCard')))
+
+t('注册时调用 sidebarRightTabs.register', () => {
+  const seg = guideCardSrc()
+  ok(seg.includes('sidebarRightTabs'), '没取注册表')
+  ok(seg.includes('.register('), '没调 register')
+})
+
+t('tab type 带 guide 数组（卡片来源）', () => {
+  ok(/guide:\s*\[/.test(guideCardSrc()), '缺 guide 数组')
+})
+
+t('卡片有 title / description / icon', () => {
+  const seg = guideCardSrc()
+  ok(seg.includes('title: () =>'), '缺 title')
+  ok(seg.includes('description: () =>'), '缺 description')
+  ok(seg.includes('icon:'), '缺 icon')
+})
+
+t('tab 内容走 sidebar.right.tab.entry（不是 render 字段）', () => {
+  const seg = guideCardSrc()
+  ok(seg.includes("'sidebar.right.tab.entry'"), '插槽名不对')
+  ok(!/\brender:\s*\(/.test(seg), 'tab type 没有 render 字段，不该用')
+})
+
+t('tab 内容 key 对上 tab type id', () => {
+  const seg = guideCardSrc()
+  ok(seg.includes('key: TYPE_ID'), 'key 没对上')
+  ok(seg.includes('id: TYPE_ID'), 'tab type id 不是 TYPE_ID')
+})
+
+t('点卡片切到知识库主面板', () => {
+  ok(guideCardSrc().includes('selectPanel?.(PANEL)'), '没切到 PANEL')
+})
+
+t('服务缺失时静默跳过', () => {
+  const seg = guideCardSrc()
+  ok(seg.includes('try'), '缺 try')
+  ok(seg.includes('catch'), '缺 catch')
+  ok(seg.includes('return () => {}'), '缺空卸载函数')
+})
+
+t('接进了 disposers', () => {
+  ok(CLIENT.includes('registerGuideCard(ctx, layoutApi)'), '没接进注册列表')
+})
+
+t('GuideCardIcon 已定义', () => ok(CLIENT.includes('const GuideCardIcon = PanelIcon')))
+
 console.log(`\n${'='.repeat(55)}`)
 console.log(`PASS ${pass}   FAIL ${fail}`)
 process.exit(fail === 0 ? 0 : 1)
