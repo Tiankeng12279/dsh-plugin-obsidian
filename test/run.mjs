@@ -82,7 +82,9 @@ try {
 const l1 = await byName.obsidian_links.execute({ path: '常青/mc-模组加载CME', depth: 2 })
 show('links: CME 笔记', l1)
 check('出链含依赖冲突', l1.result.includes('mc-依赖冲突'))
-check('反链含依赖冲突', l1.result.includes('反链 (1)'))
+// 反链条数会随 vault 增长（新笔记引用 CME 后从 1 变 3），
+// 只断言「至少有一条反链」，不写死数字。
+check('有反链', /反链 \([1-9]\d*\)/.test(l1.result), l1.result.match(/反链 \(\d+\)/)?.[0] ?? '无反链')
 
 // 9. orphans — 有 tags 的不算孤儿，所以先造一个真孤儿
 const { writeFile: wf, unlink: uf } = await import('node:fs/promises')

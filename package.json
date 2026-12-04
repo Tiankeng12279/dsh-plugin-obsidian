@@ -12,6 +12,8 @@
     "index.js",
     "client.js",
     "routes.js",
+    "skills.js",
+    "skills",
     "shared",
     "cordis.patch.yml",
     "README.md"

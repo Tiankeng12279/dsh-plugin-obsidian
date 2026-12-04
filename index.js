@@ -32,6 +32,8 @@ import {
   snippetOf,
 } from './shared/vault.js'
 import { registerRoutes } from './routes.js'
+import { createSkillProvider } from './skills.js'
+import { fileURLToPath } from 'node:url'
 
 export const name = 'obsidian'
 
@@ -253,6 +255,27 @@ export function apply(ctx, config) {
   const sources = [{ name: 'main', path: vaultPath, primary: true }, ...extraSources]
 
   const opts = { vaultPath, ignore, indexFile, sources }
+
+  /* ---------------- 自带 skill（kb / distill） ---------------- */
+  // DSH 不扫描插件目录找 skill，必须显式注册 provider。
+  // 拿不到 ctx.skills 就静默跳过：不影响工具和面板。
+  try {
+    const skillsDir = fileURLToPath(new URL('./skills', import.meta.url))
+    const pluginRoot = fileURLToPath(new URL('.', import.meta.url))
+    const registerSkillProvider = () => {
+      if (!ctx.skills?.registerProvider) return
+      ctx.effect(() =>
+        ctx.skills.registerProvider(() =>
+          createSkillProvider([skillsDir], pluginRoot, vaultPath),
+        ),
+      )
+    }
+    // skills 服务可能晚于本插件激活，和 webServer 一样处理
+    if (ctx.skills) registerSkillProvider()
+    else ctx.inject?.(['skills'], registerSkillProvider)
+  } catch {
+    /* skill 注册失败不影响其余功能 */
+  }
 
   const guard = () => {
     if (!existsSync(vaultPath)) {

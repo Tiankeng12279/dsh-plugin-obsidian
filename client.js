@@ -33,6 +33,8 @@ window.__ModuleLoader__.load({
 
     // 扫描按钮的「已填入 / 未找到输入框」提示定时器（模块级：跨渲染保持）
     let scanFlashTimer = null
+    // 同步按钮的成功提示定时器
+    let syncFlashTimer = null
 
     /**
      * composer 的查找选择器。
@@ -111,6 +113,61 @@ window.__ModuleLoader__.load({
 .kb-scan-fail{color:var(--dsw-alias-state-error-primary);
   border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 55%,transparent)}
 .kb-scan-label{overflow:hidden;text-overflow:ellipsis}
+
+/* 同步按钮：与扫描同尺寸，有改动时用 brand-primary 描边高亮 */
+.kb-sync{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;
+  height:24px;padding:0 7px;border-radius:6px;cursor:pointer;
+  font:inherit;font-size:10.5px;line-height:1;
+  color:var(--dsw-alias-label-secondary);
+  background:var(--dsw-alias-bg-layer-2);
+  border:1px solid var(--dsw-alias-border-l1);
+  white-space:nowrap;transition:color .14s ease,border-color .14s ease}
+.kb-sync:hover{color:var(--dsw-alias-label-primary);
+  border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,transparent)}
+.kb-sync:active{transform:translateY(.5px)}
+.kb-sync:disabled{cursor:default;opacity:.65;transform:none}
+.kb-sync-dirty{color:var(--dsw-alias-brand-primary);
+  border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,transparent)}
+.kb-sync-done{color:var(--dsw-alias-brand-primary);
+  border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,transparent)}
+.kb-sync-fail{color:var(--dsw-alias-state-error-primary);
+  border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 55%,transparent)}
+.kb-sync-label{overflow:hidden;text-overflow:ellipsis}
+
+/* 同步预览小面板 */
+.kb-sync-pop{position:absolute;top:calc(100% + 6px);right:8px;z-index:40;
+  width:280px;max-height:320px;overflow:auto;
+  padding:10px 11px;border-radius:8px;
+  background:var(--dsw-alias-bg-layer-2);
+  border:1px solid var(--dsw-alias-border-l1);
+  box-shadow:0 8px 24px color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent);
+  font-size:11px;line-height:1.5;
+  color:var(--dsw-alias-label-primary)}
+.kb-sync-pop-head{font-weight:600;margin-bottom:6px}
+.kb-sync-file{display:flex;gap:6px;padding:1px 0;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;
+  color:var(--dsw-alias-label-secondary);white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+.kb-sync-file-code{flex:0 0 auto;width:12px;
+  color:var(--dsw-alias-label-tertiary)}
+.kb-sync-file-A .kb-sync-file-code{color:var(--dsw-alias-brand-primary)}
+.kb-sync-file-D .kb-sync-file-code{color:var(--dsw-alias-state-error-primary)}
+.kb-sync-meta{margin-top:8px;padding-top:8px;
+  border-top:1px solid var(--dsw-alias-border-l1);
+  color:var(--dsw-alias-label-secondary)}
+.kb-sync-acts{display:flex;gap:6px;justify-content:flex-end;margin-top:10px}
+.kb-sync-btn{height:24px;padding:0 10px;border-radius:6px;cursor:pointer;
+  font:inherit;font-size:10.5px;line-height:1;
+  color:var(--dsw-alias-label-secondary);
+  background:transparent;
+  border:1px solid var(--dsw-alias-border-l1);
+  transition:color .14s ease,border-color .14s ease}
+.kb-sync-btn:hover{color:var(--dsw-alias-label-primary)}
+.kb-sync-btn-primary{color:var(--dsw-alias-brand-primary);
+  border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,transparent)}
+.kb-sync-btn:disabled{cursor:default;opacity:.6}
+.kb-sync-err{color:var(--dsw-alias-state-error-primary);margin-top:6px;
+  word-break:break-word}
 
 /* 文件树 */
 .kb-tree{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;
@@ -386,6 +443,29 @@ window.__ModuleLoader__.load({
         h('path', { d: 'M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16' }),
         h('path', { d: 'M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16' }),
         h('path', { d: 'M9 12h6' }),
+      )
+    }
+
+    /** 同步图标：两个首尾相接的循环箭头。 */
+    function SyncIcon() {
+      return h(
+        'svg',
+        {
+          width: 11,
+          height: 11,
+          viewBox: '0 0 24 24',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 2,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+          'aria-hidden': true,
+          style: { display: 'block', flex: '0 0 auto' },
+        },
+        h('path', { d: 'M21 12a9 9 0 0 1-9 9 9 9 0 0 1-6.4-2.6' }),
+        h('path', { d: 'M3 12a9 9 0 0 1 9-9 9 9 0 0 1 6.4 2.6' }),
+        h('path', { d: 'M3 20v-5h5' }),
+        h('path', { d: 'M21 4v5h-5' }),
       )
     }
 
@@ -836,6 +916,30 @@ window.__ModuleLoader__.load({
       return payload
     }
 
+    /**
+     * POST JSON。
+     * 与 getJson 不同：业务失败（ok:false）也走 resolve，
+     * 让调用方按 stage 决定怎么显示，不抛异常。
+     */
+    async function postJson(path, body) {
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify(body ?? {}),
+      })
+      let payload = null
+      try {
+        payload = await res.json()
+      } catch {
+        payload = null
+      }
+      if (!res.ok) {
+        const msg = payload && typeof payload.error === 'string' ? payload.error : `HTTP ${res.status}`
+        throw new Error(msg)
+      }
+      return payload
+    }
+
     /* ---------------------------------------------------------------- */
     /* 搜索                                                              */
 
@@ -1272,6 +1376,83 @@ window.__ModuleLoader__.load({
         [scanCfg, flashScan, showConversation],
       )
 
+      /* ---------------- 同步按钮 ---------------- */
+      // 两段确认：点「同步」只看不改（GET /sync/status），
+      // 弹出预览面板后再点「确认推送」才真推（POST /sync/push）。
+      const [syncStatus, setSyncStatus] = useState(null)
+      // 'idle' | 'loading' | 'preview' | 'pushing' | 'done' | 'fail'
+      const [syncState, setSyncState] = useState('idle')
+      const [syncResult, setSyncResult] = useState(null)
+      const [syncError, setSyncError] = useState(null)
+
+      const refreshSyncStatus = useCallback(() => {
+        return getJson(`${API}/sync/status`)
+          .then((s) => {
+            setSyncStatus(s)
+            return s
+          })
+          .catch(() => {
+            setSyncStatus(null)
+            return null
+          })
+      }, [])
+
+      // 面板打开时拉一次，让按钮能反映「有没有未提交改动」
+      useEffect(() => {
+        refreshSyncStatus()
+      }, [refreshSyncStatus, reloadTick])
+
+      // 第一段：预览
+      const onSyncClick = useCallback(() => {
+        setSyncState('loading')
+        setSyncError(null)
+        setSyncResult(null)
+        refreshSyncStatus().then((s) => {
+          if (!s) {
+            setSyncState('fail')
+            setSyncError('取不到 git 状态')
+            if (syncFlashTimer) clearTimeout(syncFlashTimer)
+            syncFlashTimer = setTimeout(() => setSyncState('idle'), 2000)
+            return
+          }
+          setSyncState('preview')
+        })
+      }, [refreshSyncStatus])
+
+      // 第二段：确认推送
+      const onSyncConfirm = useCallback(() => {
+        setSyncState('pushing')
+        setSyncError(null)
+        postJson(`${API}/sync/push`, {})
+          .then((res) => {
+            if (res?.ok) {
+              setSyncResult(res)
+              setSyncState('done')
+              refreshSyncStatus()
+              if (syncFlashTimer) clearTimeout(syncFlashTimer)
+              syncFlashTimer = setTimeout(() => {
+                syncFlashTimer = null
+                setSyncState('idle')
+              }, 3000)
+              return
+            }
+            // hint 是「该怎么办」（比如「代理没开」），比原始 git 报错好懂；
+            // 没有 hint 才退回 error 摘要。
+            setSyncError(res?.hint || res?.error || '推送失败')
+            setSyncState('fail')
+            refreshSyncStatus()
+          })
+          .catch((error) => {
+            setSyncError(String(error?.message ?? error))
+            setSyncState('fail')
+          })
+      }, [refreshSyncStatus])
+
+      const onSyncCancel = useCallback(() => {
+        setSyncState('idle')
+        setSyncError(null)
+      }, [])
+
       /* ---------------- 搜索：防抖 ---------------- */
       // 200ms 内连打不触发；输入清空时立刻同步，避免「清空了列表还停着」。
       useEffect(() => {
@@ -1672,7 +1853,96 @@ window.__ModuleLoader__.load({
                   scanState === 'done' ? '已填入' : scanState === 'fail' ? '未找到输入框' : '扫描',
                 ),
               ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className:
+                    'kb-sync' +
+                    (syncState === 'done' ? ' kb-sync-done' : '') +
+                    (syncState === 'fail' ? ' kb-sync-fail' : '') +
+                    (syncState === 'idle' && syncStatus && !syncStatus.clean ? ' kb-sync-dirty' : ''),
+                  onClick: onSyncClick,
+                  disabled: syncState === 'pushing' || syncState === 'loading',
+                  title: '同步到 GitHub（先预览，再确认推送）',
+                  'aria-label': '同步到 GitHub',
+                },
+                h(SyncIcon, null),
+                h(
+                  'span',
+                  { className: 'kb-sync-label' },
+                  syncState === 'pushing'
+                    ? '同步中…'
+                    : syncState === 'loading'
+                      ? '读取…'
+                      : syncState === 'done'
+                        ? '已同步'
+                        : syncState === 'fail'
+                          ? '失败'
+                          : '同步',
+                ),
+              ),
             ),
+            syncState === 'preview' || syncState === 'pushing' || syncState === 'fail'
+              ? h(
+                  'div',
+                  { className: 'kb-sync-pop' },
+                  h(
+                    'div',
+                    { className: 'kb-sync-pop-head' },
+                    syncStatus && syncStatus.changes.length > 0
+                      ? `待提交 ${syncStatus.changes.length} 个文件`
+                      : '无改动',
+                  ),
+                  syncStatus && syncStatus.changes.length > 0
+                    ? syncStatus.changes
+                        .slice(0, 12)
+                        .map((c) =>
+                          h(
+                            'div',
+                            { className: `kb-sync-file kb-sync-file-${c.code}`, key: c.path },
+                            h('span', { className: 'kb-sync-file-code' }, c.code),
+                            h('span', { className: 'kb-sync-file-path' }, c.path),
+                          ),
+                        )
+                    : null,
+                  syncStatus && syncStatus.changes.length > 12
+                    ? h('div', { className: 'kb-sync-file' }, `…还有 ${syncStatus.changes.length - 12} 个`)
+                    : null,
+                  syncStatus
+                    ? h(
+                        'div',
+                        { className: 'kb-sync-meta' },
+                        `远程状态：落后 ${syncStatus.behind} / 领先 ${syncStatus.ahead} 个提交`,
+                      )
+                    : null,
+                  syncError ? h('div', { className: 'kb-sync-err' }, syncError) : null,
+                  h(
+                    'div',
+                    { className: 'kb-sync-acts' },
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'kb-sync-btn',
+                        onClick: onSyncCancel,
+                        disabled: syncState === 'pushing',
+                      },
+                      '取消',
+                    ),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'kb-sync-btn kb-sync-btn-primary',
+                        onClick: onSyncConfirm,
+                        disabled: syncState === 'pushing' || (syncStatus && syncStatus.clean),
+                      },
+                      syncState === 'pushing' ? '推送中…' : '确认推送',
+                    ),
+                  ),
+                )
+              : null,
             h(
               'div',
               { className: 'kb-tree' },

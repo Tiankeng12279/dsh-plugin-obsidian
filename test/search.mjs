@@ -67,9 +67,12 @@ t('输入 hid（大小写不敏感）', () => {
 t('输入 mc 依赖（AND 逻辑）', () => {
   const r = search('mc 依赖')
   ok(r.length >= 1, '应命中')
-  ok(r.length <= 3, `AND 应缩小范围，实际 ${r.length}`)
+  // 不写死上限：vault 增长后命中数会变（曾 1 篇，现 4 篇）。
+  // AND 的本质是「比单关键词更窄」，用这个判据才稳定。
   const onlyMc = search('mc').length
+  const onlyDep = search('依赖').length
   ok(r.length < onlyMc, `AND 结果(${r.length}) 应少于单个 mc(${onlyMc})`)
+  ok(r.length <= Math.min(onlyMc, onlyDep), `AND 结果(${r.length}) 应不超过任一单关键词`)
   return `${r.length} 篇 · ${r.map(n => n.title).join(' / ')}`
 })
 
