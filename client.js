@@ -23,6 +23,14 @@ window.__ModuleLoader__.load({
     const LABEL = '知识库'
     const API = 'api/obsidian'
 
+    // 左栏宽度与折叠状态的持久化
+    const WIDTH_KEY = 'kb-tree-width'
+    const COLLAPSE_KEY = 'kb-tree-collapsed'
+    const MIN_SIDE = 140
+    const DEFAULT_SIDE = 232
+    // 标签页上限：超过就替换最旧的
+    const MAX_TABS = 5
+
     /* ---------------------------------------------------------------- */
     /* 样式                                                              */
     /* 只用 DSH 主题变量，不写死颜色。                                   */
@@ -33,70 +41,137 @@ window.__ModuleLoader__.load({
   font-size:13px;line-height:1.55;-webkit-font-smoothing:antialiased}
 .kb-root *{box-sizing:border-box}
 
-/* 标题栏 */
-.kb-head{display:flex;align-items:center;gap:10px;flex:0 0 auto;
-  padding:14px 18px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
-.kb-head-title{font-size:15px;font-weight:650;letter-spacing:.2px;margin:0}
-.kb-count{font-size:11.5px;color:var(--dsw-alias-label-secondary);
-  background:var(--dsw-alias-bg-layer-2);border-radius:999px;padding:1px 8px;
+/* ---- 标签页栏 ---- */
+.kb-tabs{display:flex;align-items:stretch;gap:2px;flex:0 0 auto;
+  padding:6px 8px 0;overflow-x:auto;overflow-y:hidden;
+  border-bottom:1px solid var(--dsw-alias-border-l1);
+  scrollbar-width:none}
+.kb-tabs::-webkit-scrollbar{display:none}
+.kb-tab{display:flex;align-items:center;gap:5px;flex:0 0 auto;
+  max-width:170px;padding:5px 6px 5px 10px;
+  border-radius:7px 7px 0 0;cursor:pointer;
+  font-size:11.5px;color:var(--dsw-alias-label-secondary);
+  background:transparent;border:1px solid transparent;border-bottom:0;
+  transition:background-color .14s ease,color .14s ease}
+.kb-tab:hover{color:var(--dsw-alias-label-primary);
+  background:color-mix(in srgb,var(--dsw-alias-label-primary) 6%,transparent)}
+.kb-tab-on{color:var(--dsw-alias-label-primary);
+  background:var(--dsw-alias-bg-layer-2);
+  border-color:var(--dsw-alias-border-l1)}
+.kb-tab-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.kb-tab-close{width:15px;height:15px;flex:0 0 auto;display:flex;
+  align-items:center;justify-content:center;font:inherit;font-size:12px;
+  line-height:1;padding:0;border:0;border-radius:4px;background:none;
+  color:var(--dsw-alias-label-secondary);cursor:pointer}
+.kb-tab-close:hover{color:var(--dsw-alias-label-primary);
+  background:color-mix(in srgb,var(--dsw-alias-label-primary) 14%,transparent)}
+
+/* ---- 主体：左树 + 分隔条 + 右文 ---- */
+.kb-body{display:flex;flex:1 1 auto;min-height:0;overflow:hidden}
+
+/* 左栏 */
+.kb-side{display:flex;flex-direction:column;flex:0 0 auto;min-width:0;
+  min-height:0;background:var(--dsw-alias-bg-secondary)}
+.kb-side-head{display:flex;align-items:center;gap:6px;flex:0 0 auto;
+  padding:9px 12px 7px}
+.kb-side-title{font-size:11px;font-weight:650;letter-spacing:.4px;
+  text-transform:uppercase;color:var(--dsw-alias-label-secondary);margin:0}
+.kb-side-count{font-size:10.5px;color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary));
   font-variant-numeric:tabular-nums}
 .kb-spacer{flex:1 1 auto}
 
-/* 搜索栏 */
-.kb-search{display:flex;align-items:center;gap:8px;flex:0 0 auto;
-  padding:8px 14px 9px;border-bottom:1px solid var(--dsw-alias-border-l1)}
-.kb-search-box{position:relative;display:flex;align-items:center;
-  flex:1 1 auto;min-width:0}
-.kb-search-input{width:100%;height:32px;font:inherit;font-size:12.5px;
-  padding:0 28px 0 11px;border-radius:9px;
-  background:var(--dsw-alias-bg-secondary);
+/* 文件树 */
+.kb-tree{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;
+  padding:2px 6px 10px;scrollbar-width:thin}
+.kb-node{display:flex;align-items:center;gap:5px;width:100%;
+  padding:3px 6px;border-radius:5px;cursor:pointer;border:0;
+  background:none;font:inherit;font-size:12.5px;text-align:left;
+  color:var(--dsw-alias-label-primary);line-height:1.5;
+  white-space:nowrap;overflow:hidden;position:relative;
+  transition:background-color .12s ease}
+.kb-node:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent)}
+.kb-node:focus-visible{outline:1px solid var(--dsw-alias-brand-primary);
+  outline-offset:-1px}
+/* 当前选中：背景 + 左侧竖线（模仿 Obsidian） */
+.kb-node-on{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 16%,transparent)}
+.kb-node-on:hover{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 20%,transparent)}
+.kb-node-on::before{content:'';position:absolute;left:0;top:2px;bottom:2px;
+  width:2px;border-radius:2px;background:var(--dsw-alias-brand-primary)}
+.kb-caret{flex:0 0 auto;width:11px;height:11px;display:flex;
+  align-items:center;justify-content:center;color:var(--dsw-alias-label-secondary)}
+.kb-caret-spacer{flex:0 0 auto;width:11px}
+.kb-ico{flex:0 0 auto;display:flex;align-items:center;justify-content:center;
+  color:var(--dsw-alias-label-secondary)}
+.kb-node-on .kb-ico{color:var(--dsw-alias-brand-primary)}
+.kb-node-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  min-width:0;flex:1 1 auto}
+.kb-node-n{flex:0 0 auto;font-size:10.5px;font-variant-numeric:tabular-nums;
+  color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary))}
+/* 兜底命中（正文里匹配）的标记 */
+.kb-node-hit{flex:0 0 auto;font-size:9.5px;line-height:1.4;padding:0 4px;
+  border-radius:3px;white-space:nowrap;
+  color:var(--dsw-alias-brand-primary);
+  background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent)}
+
+/* 左栏底部：搜索 */
+.kb-side-foot{flex:0 0 auto;padding:8px 8px 10px;
+  border-top:1px solid var(--dsw-alias-border-l1)}
+.kb-search-box{position:relative;display:flex;align-items:center}
+.kb-search-input{width:100%;height:30px;font:inherit;font-size:12px;
+  padding:0 26px 0 9px;border-radius:7px;
+  background:var(--dsw-alias-bg-base);
   color:var(--dsw-alias-label-primary);
   border:1px solid var(--dsw-alias-border-l1);
   outline:none;transition:border-color .15s ease;
   -webkit-appearance:none;appearance:none}
 .kb-search-input::placeholder{color:var(--dsw-alias-label-secondary);opacity:1}
 .kb-search-input:focus{border-color:var(--dsw-alias-brand-primary)}
-/* 去掉 Safari/WebKit 自带的清除按钮，用自己的 */
 .kb-search-input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}
-.kb-search-clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);
-  width:18px;height:18px;line-height:1;display:flex;align-items:center;
-  justify-content:center;font:inherit;font-size:13px;cursor:pointer;
-  padding:0;border:0;border-radius:5px;background:none;
+.kb-search-clear{position:absolute;right:5px;top:50%;transform:translateY(-50%);
+  width:17px;height:17px;line-height:1;display:flex;align-items:center;
+  justify-content:center;font:inherit;font-size:12px;cursor:pointer;
+  padding:0;border:0;border-radius:4px;background:none;
   color:var(--dsw-alias-label-secondary)}
 .kb-search-clear:hover{color:var(--dsw-alias-label-primary);
-  background:color-mix(in srgb,var(--dsw-alias-label-primary) 10%,transparent)}
-.kb-search-hint{font-size:11px;color:var(--dsw-alias-label-secondary);
-  font-variant-numeric:tabular-nums;white-space:nowrap;flex:0 0 auto}
-.kb-search-hint-hit{color:var(--dsw-alias-brand-primary)}
+  background:color-mix(in srgb,var(--dsw-alias-label-primary) 12%,transparent)}
+.kb-search-hint{margin-top:5px;font-size:10.5px;
+  color:var(--dsw-alias-label-secondary);
+  font-variant-numeric:tabular-nums;text-align:right}
 
-/* 列表：没选中笔记时占满，选中后收成上半栏 */
-.kb-list{flex:1 1 auto;min-height:0;overflow-y:auto;padding:8px 10px 12px;
-  scrollbar-width:thin}
-.kb-list-split{flex:0 0 auto;max-height:40%}
-.kb-item{padding:9px 12px;border-radius:9px;cursor:pointer;
-  border:1px solid transparent;
-  transition:background-color .16s ease,border-color .16s ease}
-.kb-item:hover{background:var(--dsw-alias-bg-layer-2)}
-.kb-item-on{background:var(--dsw-alias-bg-layer-2);
-  border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,transparent)}
-.kb-item-title{font-size:14px;font-weight:600;line-height:1.4;
+/* 拖动分隔条 */
+.kb-split{flex:0 0 auto;width:4px;cursor:col-resize;position:relative;
+  background:transparent;border:0;padding:0}
+.kb-split::after{content:'';position:absolute;inset:0 1px;
+  background:var(--dsw-alias-border-l1);transition:background-color .12s ease}
+.kb-split:hover::after,.kb-split-on::after{background:var(--dsw-alias-brand-primary)}
+/* 拖动时禁掉选中，光标保持一致 */
+.kb-resizing,.kb-resizing *{cursor:col-resize!important;
+  user-select:none!important;-webkit-user-select:none!important}
+
+/* 右栏：正文 */
+.kb-main{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;
+  min-height:0;overflow:hidden;background:var(--dsw-alias-bg-base)}
+.kb-main-head{flex:0 0 auto;padding:12px 20px 10px;
+  border-bottom:1px solid var(--dsw-alias-border-l1)}
+.kb-main-title{font-size:16px;font-weight:650;line-height:1.35;margin:0;
   color:var(--dsw-alias-label-primary);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.kb-item-symptom{font-size:12px;color:var(--dsw-alias-label-secondary);
-  margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.kb-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
-.kb-tag{font-size:10.5px;line-height:1.5;padding:0 6px;border-radius:5px;
+.kb-main-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px;
+  margin-top:6px}
+.kb-main-status{font-size:10.5px;line-height:1.5;padding:0 6px;border-radius:4px;
   color:var(--dsw-alias-label-secondary);
   background:color-mix(in srgb,var(--dsw-alias-label-secondary) 12%,transparent);
   border:1px solid var(--dsw-alias-border-l1);white-space:nowrap}
-.kb-item-meta{font-size:10.5px;color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary));
-  margin-top:4px;font-variant-numeric:tabular-nums}
-/* 兜底命中（正文里匹配）的标记 */
-.kb-item-bodyhit{font-size:10.5px;line-height:1.5;padding:0 6px;border-radius:5px;
-  margin-left:6px;white-space:nowrap;vertical-align:middle;
-  color:var(--dsw-alias-brand-primary);
-  background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);
-  border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,transparent)}
+.kb-main-date{font-size:10.5px;
+  color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary));
+  font-variant-numeric:tabular-nums}
+.kb-main-tags{display:flex;flex-wrap:wrap;gap:4px}
+.kb-tag{font-size:10px;line-height:1.5;padding:0 5px;border-radius:4px;
+  color:var(--dsw-alias-label-secondary);
+  background:color-mix(in srgb,var(--dsw-alias-label-secondary) 10%,transparent);
+  border:1px solid var(--dsw-alias-border-l1);white-space:nowrap}
+.kb-main-body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;
+  padding:14px 20px 24px;scrollbar-width:thin}
 
 /* 空/错/载入态 */
 .kb-note{padding:28px 20px;text-align:center;font-size:12.5px;
@@ -105,28 +180,11 @@ window.__ModuleLoader__.load({
 .kb-retry{margin-left:8px;font:inherit;cursor:pointer;padding:0;
   background:none;border:0;color:var(--dsw-alias-brand-primary);
   text-decoration:underline;text-underline-offset:2px}
-/* 搜索无结果 */
 .kb-empty-tip{margin-top:6px;font-size:11.5px;
   color:var(--dsw-alias-label-secondary);opacity:.85}
-
-/* 正文区：下半栏，独立滚动，不撑破面板 */
-.kb-preview{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;
-  border-top:1px solid var(--dsw-alias-border-l1);
-  background:var(--dsw-alias-bg-layer-1)}
-.kb-preview-head{display:flex;align-items:center;gap:8px;flex:0 0 auto;
-  padding:8px 14px;border-bottom:1px solid var(--dsw-alias-border-l1)}
-.kb-preview-title{font-size:12px;font-weight:600;
-  color:var(--dsw-alias-label-primary);
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.kb-preview-path{font-size:10.5px;color:var(--dsw-alias-label-secondary);
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto;
-  min-width:0}
-.kb-preview-close{font:inherit;font-size:13px;cursor:pointer;padding:0 5px;
-  background:none;border:0;color:var(--dsw-alias-label-secondary);
-  border-radius:4px;line-height:1.3;flex:0 0 auto}
-.kb-preview-close:hover{color:var(--dsw-alias-label-primary)}
-.kb-preview-body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;
-  padding:12px 16px 20px;scrollbar-width:thin}
+.kb-placeholder{flex:1 1 auto;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:8px;
+  color:var(--dsw-alias-label-secondary);font-size:12.5px}
 
 /* ---- Markdown 正文 ---- */
 .kb-md{font-size:13px;line-height:1.68;color:var(--dsw-alias-label-primary);
@@ -231,6 +289,71 @@ window.__ModuleLoader__.load({
         // 两行字
         h('path', { d: 'M11 8h4' }),
         h('path', { d: 'M11 12h4' }),
+      )
+    }
+
+    /** 文件夹图标。 */
+    function FolderIcon() {
+      return h(
+        'svg',
+        {
+          width: 13,
+          height: 13,
+          viewBox: '0 0 24 24',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.7,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+          'aria-hidden': true,
+          style: { display: 'block' },
+        },
+        h('path', { d: 'M3 7.5A1.5 1.5 0 0 1 4.5 6h4.2l2 2.2h8.8A1.5 1.5 0 0 1 21 9.7v8.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z' }),
+      )
+    }
+
+    /** 文档图标。 */
+    function DocIcon() {
+      return h(
+        'svg',
+        {
+          width: 13,
+          height: 13,
+          viewBox: '0 0 24 24',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.7,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+          'aria-hidden': true,
+          style: { display: 'block' },
+        },
+        h('path', { d: 'M6 3.5A1.5 1.5 0 0 1 7.5 2h6L19 7.5v13A1.5 1.5 0 0 1 17.5 22h-10A1.5 1.5 0 0 1 6 20.5z' }),
+        h('path', { d: 'M13.5 2v5.5H19' }),
+      )
+    }
+
+    /** 折叠三角：展开时朝下，折叠时朝右。 */
+    function CaretIcon(props) {
+      return h(
+        'svg',
+        {
+          width: 11,
+          height: 11,
+          viewBox: '0 0 24 24',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 2.4,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+          'aria-hidden': true,
+          style: {
+            display: 'block',
+            transform: props?.open ? 'rotate(90deg)' : 'none',
+            transition: 'transform .12s ease',
+          },
+        },
+        h('path', { d: 'M9 5l7 7-7 7' }),
       )
     }
 
@@ -689,6 +812,78 @@ window.__ModuleLoader__.load({
       return terms.every((t) => hay.includes(t))
     }
 
+    /** 标签页/树里显示的名字：文件名去 .md 后缀。 */
+    function noteLabel(note) {
+      const p = String(note?.path ?? '')
+      const base = p.split('/').filter(Boolean).pop() ?? p
+      return base.replace(/\.md$/i, '') || base
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* 文件树                                                            */
+
+    /**
+     * 把扁平的 path 列表建成树。
+     * "常青/mc-依赖冲突.md" → { 常青: { files: [...], dirs: {} } }
+     *
+     * 返回 { dirs: Map<name, node>, files: [...] } 形状的递归结构；
+     * dirs 用数组保存以便渲染顺序稳定（按名字排序）。
+     */
+    function buildTree(rows) {
+      const root = { name: '', path: '', dirs: new Map(), files: [] }
+
+      for (const note of rows) {
+        const rel = String(note?.path ?? '')
+        if (!rel) continue
+        const segs = rel.split('/').filter(Boolean)
+        if (segs.length === 0) continue
+
+        const fileName = segs[segs.length - 1]
+        const dirSegs = segs.slice(0, -1)
+
+        let cur = root
+        let acc = ''
+        for (const seg of dirSegs) {
+          acc = acc ? `${acc}/${seg}` : seg
+          let next = cur.dirs.get(seg)
+          if (!next) {
+            next = { name: seg, path: acc, dirs: new Map(), files: [] }
+            cur.dirs.set(seg, next)
+          }
+          cur = next
+        }
+        cur.files.push({
+          name: fileName,
+          // 显示用：去掉 .md 后缀
+          label: fileName.replace(/\.md$/i, ''),
+          path: rel,
+          note,
+        })
+      }
+
+      // 排序：目录在前（按名），文件在后（按名）
+      const sortNode = (node) => {
+        node.files.sort((a, b) => a.label.localeCompare(b.label, 'zh'))
+        for (const child of node.dirs.values()) sortNode(child)
+        return node
+      }
+      sortNode(root)
+      return root
+    }
+
+    /** 递归数一个目录下的文件总数（用于「常青 (9)」）。 */
+    function countFiles(node) {
+      let n = node.files.length
+      for (const child of node.dirs.values()) n += countFiles(child)
+      return n
+    }
+
+    /** 目录排序后的子项列表：目录在前，文件在后。 */
+    function childrenOf(node) {
+      const dirs = [...node.dirs.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh'))
+      return [...dirs.map((d) => ({ kind: 'dir', node: d })), ...node.files.map((f) => ({ kind: 'file', node: f }))]
+    }
+
     /* ---------------------------------------------------------------- */
     /* 主面板                                                            */
 
@@ -706,6 +901,33 @@ window.__ModuleLoader__.load({
       // 兜底：本地 0 命中且关键词 >= 2 字符时调 /search，结果是 path 集合
       const [bodyHits, setBodyHits] = useState(null)
       const [bodyHitLoading, setBodyHitLoading] = useState(false)
+
+      // 标签页（不持久化，刷新清空）
+      const [tabs, setTabs] = useState([])
+      // 左栏宽度：从 localStorage 读，Number() 转换，非法值回落默认
+      const [sideWidth, setSideWidth] = useState(() => {
+        try {
+          const raw = localStorage.getItem(WIDTH_KEY)
+          const n = Number(raw)
+          if (Number.isFinite(n) && n >= MIN_SIDE) return n
+        } catch {
+          /* ignore */
+        }
+        return DEFAULT_SIDE
+      })
+      const [resizing, setResizing] = useState(false)
+
+      // 折叠状态：{ [dirPath]: true }，从 localStorage 读
+      const [collapsed, setCollapsed] = useState(() => {
+        try {
+          const raw = localStorage.getItem(COLLAPSE_KEY)
+          const obj = raw ? JSON.parse(raw) : null
+          return obj && typeof obj === 'object' ? obj : {}
+        } catch {
+          /* ignore */
+        }
+        return {}
+      })
 
       // 列表：进来加载一次；点「重试」时 reloadTick 变化再拉
       const [reloadTick, setReloadTick] = useState(0)
@@ -726,24 +948,6 @@ window.__ModuleLoader__.load({
           alive = false
         }
       }, [reloadTick])
-
-      // 点某项：拉该笔记，下半栏渲染 body
-      const openNote = useCallback((note) => {
-        setActivePath(note.path)
-        setDetail(null)
-        setDetailError(null)
-        setDetailLoading(true)
-        getJson(`${API}/note?path=${encodeURIComponent(note.path)}`)
-          .then((data) => setDetail(data))
-          .catch((error) => setDetailError(String(error?.message ?? error)))
-          .finally(() => setDetailLoading(false))
-      }, [])
-
-      const closeDetail = useCallback(() => {
-        setActivePath(null)
-        setDetail(null)
-        setDetailError(null)
-      }, [])
 
       /* ---------------- 搜索：防抖 ---------------- */
       // 200ms 内连打不触发；输入清空时立刻同步，避免「清空了列表还停着」。
@@ -868,180 +1072,404 @@ window.__ModuleLoader__.load({
         return activePath ?? ''
       }, [detail, activePath])
 
+      // 正文区顶部信息栏：status / updated / tags
+      const detailStatus = useMemo(() => {
+        const s = detail?.frontmatter?.status
+        return typeof s === 'string' && s.trim() ? s.trim() : ''
+      }, [detail])
+
+      const detailUpdated = useMemo(() => {
+        const u = detail?.frontmatter?.updated
+        if (typeof u === 'string' && u.trim()) return u.trim()
+        if (typeof u === 'number') return String(u)
+        return ''
+      }, [detail])
+
+      const detailTags = useMemo(() => {
+        const t = detail?.frontmatter?.tags
+        if (Array.isArray(t)) return t.filter((x) => typeof x === 'string' && x.trim())
+        if (typeof t === 'string' && t.trim()) {
+          // 兼容 "a, b" 或 "#a #b" 写法
+          return t
+            .split(/[,\s]+/)
+            .map((x) => x.replace(/^#/, '').trim())
+            .filter(Boolean)
+        }
+        return []
+      }, [detail])
+
       const count = Array.isArray(notes) ? notes.length : 0
-      const split = Boolean(activePath)
+
+      /* ---------------- 标签页 ---------------- */
+      // 点文件时加入；不重复；最多 5 个，超出替换最旧的
+      const openTab = useCallback((note) => {
+        setTabs((prev) => {
+          if (prev.some((t) => t.path === note.path)) return prev
+          const next = [...prev, { path: note.path, label: noteLabel(note) }]
+          return next.length > MAX_TABS ? next.slice(next.length - MAX_TABS) : next
+        })
+      }, [])
+
+      const closeTab = useCallback(
+        (path) => {
+          setTabs((prev) => {
+            const idx = prev.findIndex((t) => t.path === path)
+            if (idx === -1) return prev
+            const next = prev.filter((t) => t.path !== path)
+            // 关的是当前标签 → 切到相邻（优先右边，没有就左边）
+            if (path === activePath) {
+              const neighbor = next[idx] ?? next[idx - 1] ?? null
+              if (neighbor) {
+                setActivePath(neighbor.path)
+                setDetail(null)
+                setDetailError(null)
+                setDetailLoading(true)
+                getJson(`${API}/note?path=${encodeURIComponent(neighbor.path)}`)
+                  .then((data) => setDetail(data))
+                  .catch((error) => setDetailError(String(error?.message ?? error)))
+                  .finally(() => setDetailLoading(false))
+              } else {
+                setActivePath(null)
+                setDetail(null)
+                setDetailError(null)
+              }
+            }
+            return next
+          })
+        },
+        [activePath],
+      )
+
+      /* ---------------- 文件树 ---------------- */
+      const tree = useMemo(() => buildTree(visible), [visible])
+
+      const toggleDir = useCallback((dirPath) => {
+        setCollapsed((prev) => {
+          const next = { ...prev }
+          if (next[dirPath]) delete next[dirPath]
+          else next[dirPath] = true
+          // 持久化（忽略失败：无痕模式可能禁 localStorage）
+          try {
+            localStorage.setItem(COLLAPSE_KEY, JSON.stringify(next))
+          } catch {
+            /* ignore */
+          }
+          return next
+        })
+      }, [])
+
+      /* ---------------- 拖动分隔条 ---------------- */
+      const startResize = useCallback((event) => {
+        event.preventDefault()
+        const startX = event.clientX
+        const startW = sideWidth
+        // 用分隔条的父容器量总宽（.kb-body），不依赖 ref
+        const bodyEl = event?.currentTarget?.parentElement ?? null
+        const total = bodyEl ? bodyEl.getBoundingClientRect().width : 900
+        setResizing(true)
+        document.body.classList.add('kb-resizing')
+
+        const onMove = (ev) => {
+          // 上限 60% 面板宽，下限 140px
+          const max = Math.max(MIN_SIDE, Math.floor(total * 0.6))
+          const next = Math.min(max, Math.max(MIN_SIDE, startW + (ev.clientX - startX)))
+          setSideWidth(next)
+        }
+        const onUp = () => {
+          document.removeEventListener('mousemove', onMove)
+          document.removeEventListener('mouseup', onUp)
+          document.body.classList.remove('kb-resizing')
+          setResizing(false)
+          // 落盘：函数式读取最新值，避免闭包拿到旧 width
+          setSideWidth((w) => {
+            try {
+              localStorage.setItem(WIDTH_KEY, String(w))
+            } catch {
+              /* ignore */
+            }
+            return w
+          })
+        }
+        document.addEventListener('mousemove', onMove)
+        document.addEventListener('mouseup', onUp)
+      }, [sideWidth])
+
+      /* ---------------- 打开笔记 ---------------- */
+      const openNote = useCallback(
+        (note) => {
+          setActivePath(note.path)
+          setDetail(null)
+          setDetailError(null)
+          setDetailLoading(true)
+          openTab(note)
+          getJson(`${API}/note?path=${encodeURIComponent(note.path)}`)
+            .then((data) => setDetail(data))
+            .catch((error) => setDetailError(String(error?.message ?? error)))
+            .finally(() => setDetailLoading(false))
+        },
+        [openTab],
+      )
+
+      /* ---------------- 树渲染 ---------------- */
+      const renderNode = (item, depth) => {
+        const pad = { paddingLeft: 6 + depth * 13 }
+
+        if (item.kind === 'dir') {
+          const dir = item.node
+          const isOpen = !collapsed[dir.path]
+          return h(
+            'div',
+            { key: `d:${dir.path}` },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'kb-node',
+                style: pad,
+                onClick: () => toggleDir(dir.path),
+                'aria-expanded': isOpen,
+                title: dir.path,
+              },
+              h('span', { className: 'kb-caret' }, h(CaretIcon, { open: isOpen })),
+              h('span', { className: 'kb-ico' }, h(FolderIcon, null)),
+              h('span', { className: 'kb-node-label' }, dir.name),
+              h('span', { className: 'kb-node-n' }, `(${countFiles(dir)})`),
+            ),
+            isOpen
+              ? childrenOf(dir).map((child) => renderNode(child, depth + 1))
+              : null,
+          )
+        }
+
+        const file = item.node
+        const isOn = file.path === activePath
+        return h(
+          'button',
+          {
+            key: `f:${file.path}`,
+            type: 'button',
+            className: `kb-node${isOn ? ' kb-node-on' : ''}`,
+            style: pad,
+            onClick: () => openNote(file.note),
+            title: file.path,
+          },
+          h('span', { className: 'kb-caret-spacer' }),
+          h('span', { className: 'kb-ico' }, h(DocIcon, null)),
+          h('span', { className: 'kb-node-label' }, file.label),
+          isBodyHit(file.note)
+            ? h('span', { className: 'kb-node-hit', title: '关键词只在正文里出现' }, '正文')
+            : null,
+        )
+      }
+
+      const treeNodes = childrenOf(tree).map((child) => renderNode(child, 0))
 
       return h(
         'div',
         { className: 'kb-root' },
         h('style', null, CSS),
 
-        // 标题栏
-        h(
-          'div',
-          { className: 'kb-head' },
-          h('h2', { className: 'kb-head-title' }, LABEL),
-          notes === null ? null : h('span', { className: 'kb-count' }, `${count} 篇`),
-        ),
-
-        // 搜索栏
-        h(
-          'div',
-          { className: 'kb-search' },
-          h(
-            'div',
-            { className: 'kb-search-box' },
-            h('input', {
-              className: 'kb-search-input',
-              type: 'search',
-              value: query,
-              placeholder: '搜索标题、症状、标签',
-              'aria-label': '搜索笔记',
-              onChange: (event) => setQuery(event.target.value),
-              onKeyDown: (event) => {
-                // Esc 清空（输入框内优先于面板其他快捷键）
-                if (event.key === 'Escape' && query !== '') {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  clearSearch()
-                }
-              },
-            }),
-            query !== ''
-              ? h(
-                  'button',
-                  {
-                    className: 'kb-search-clear',
-                    onClick: clearSearch,
-                    title: '清除搜索（Esc）',
-                    'aria-label': '清除搜索',
-                    type: 'button',
-                  },
-                  '×',
-                )
-              : null,
-          ),
-          searching
-            ? h(
-                'span',
-                { className: 'kb-search-hint kb-search-hint-hit' },
-                bodyHitLoading
-                  ? '…'
-                  : `${visible.length} / ${total}`,
-              )
-            : null,
-        ),
-
-        // 列表区（选中笔记后收成上半栏，最多 40% 高）
-        h(
-          'div',
-          { className: `kb-list${split ? ' kb-list-split' : ''}` },
-          notes === null
-            ? h('div', { className: 'kb-note' }, '载入中…')
-            : listError
-              ? h(
-                  'div',
-                  { className: 'kb-note kb-err' },
-                  `列表加载失败：${listError}`,
-                  h(
-                    'button',
-                    { className: 'kb-retry', onClick: () => setReloadTick((n) => n + 1) },
-                    '重试',
-                  ),
-                )
-              : notes.length === 0
-                ? h('div', { className: 'kb-note' }, 'vault 里还没有笔记。')
-                : visible.length === 0
-                  ? h(
-                      'div',
-                      { className: 'kb-note' },
-                      bodyHitLoading ? '搜索中…' : '没有匹配的笔记',
-                      bodyHitLoading
-                        ? null
-                        : h(
-                            'div',
-                            { className: 'kb-empty-tip' },
-                            '试试搜症状关键词，比如 CME',
-                          ),
-                    )
-                  : visible.map((note) =>
-                    h(
-                      'div',
-                      {
-                        key: note.path,
-                        className: `kb-item${note.path === activePath ? ' kb-item-on' : ''}`,
-                        onClick: () => openNote(note),
-                        role: 'button',
-                        tabIndex: 0,
-                        onKeyDown: (event) => {
-                          if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault()
-                            openNote(note)
-                          }
-                        },
-                      },
-                      h('div', { className: 'kb-item-title' }, note.title || note.path),
-                      note.symptom
-                        ? h('div', { className: 'kb-item-symptom' }, note.symptom)
-                        : null,
-                      Array.isArray(note.tags) && note.tags.length > 0
-                        ? h(
-                            'div',
-                            { className: 'kb-tags' },
-                            note.tags.map((tag) =>
-                              h('span', { key: tag, className: 'kb-tag' }, tag),
-                            ),
-                          )
-                        : null,
-                      note.updated || note.status || isBodyHit(note)
-                        ? h(
-                            'div',
-                            { className: 'kb-item-meta' },
-                            [note.status, note.updated].filter(Boolean).join(' · '),
-                            isBodyHit(note)
-                              ? h(
-                                  'span',
-                                  { className: 'kb-item-bodyhit', title: '关键词只在正文里出现' },
-                                  '正文匹配',
-                                )
-                              : null,
-                          )
-                        : null,
-                    ),
-                  ),
-        ),
-
-        // 正文区：只有选中笔记后才出现，独立滚动
-        activePath
+        // ---- 标签页栏 ----
+        tabs.length > 0
           ? h(
               'div',
-              { className: 'kb-preview' },
-              h(
-                'div',
-                { className: 'kb-preview-head' },
-                h('span', { className: 'kb-preview-title' }, detailTitle),
-                h('span', { className: 'kb-preview-path' }, activePath),
-                h('span', { className: 'kb-spacer' }),
+              { className: 'kb-tabs' },
+              tabs.map((tab) =>
                 h(
-                  'button',
-                  { className: 'kb-preview-close', onClick: closeDetail, title: '关闭' },
-                  '×',
+                  'div',
+                  {
+                    key: tab.path,
+                    className: `kb-tab${tab.path === activePath ? ' kb-tab-on' : ''}`,
+                    onClick: () => {
+                      if (tab.path === activePath) return
+                      setActivePath(tab.path)
+                      setDetail(null)
+                      setDetailError(null)
+                      setDetailLoading(true)
+                      getJson(`${API}/note?path=${encodeURIComponent(tab.path)}`)
+                        .then((data) => setDetail(data))
+                        .catch((error) => setDetailError(String(error?.message ?? error)))
+                        .finally(() => setDetailLoading(false))
+                    },
+                    role: 'button',
+                    tabIndex: 0,
+                    title: tab.path,
+                  },
+                  h('span', { className: 'kb-tab-label' }, tab.label),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'kb-tab-close',
+                      onClick: (event) => {
+                        event.stopPropagation()
+                        closeTab(tab.path)
+                      },
+                      title: '关闭',
+                      'aria-label': `关闭 ${tab.label}`,
+                    },
+                    '×',
+                  ),
                 ),
               ),
+            )
+          : null,
+
+        // ---- 主体 ----
+        h(
+          'div',
+          { className: 'kb-body' },
+
+          // 左栏
+          h(
+            'div',
+            { className: 'kb-side', style: { width: sideWidth } },
+            h(
+              'div',
+              { className: 'kb-side-head' },
+              h('h3', { className: 'kb-side-title' }, LABEL),
+              h('span', { className: 'kb-side-count' }, `${count}`),
+            ),
+            h(
+              'div',
+              { className: 'kb-tree' },
+              notes === null
+                ? h('div', { className: 'kb-note' }, '载入中…')
+                : listError
+                  ? h(
+                      'div',
+                      { className: 'kb-note kb-err' },
+                      `列表加载失败：${listError}`,
+                      h(
+                        'button',
+                        { className: 'kb-retry', onClick: () => setReloadTick((n) => n + 1) },
+                        '重试',
+                      ),
+                    )
+                  : notes.length === 0
+                    ? h('div', { className: 'kb-note' }, 'vault 里还没有笔记。')
+                    : visible.length === 0
+                      ? h(
+                          'div',
+                          { className: 'kb-note' },
+                          bodyHitLoading ? '搜索中…' : '没有匹配的笔记',
+                          bodyHitLoading
+                            ? null
+                            : h(
+                                'div',
+                                { className: 'kb-empty-tip' },
+                                '试试搜症状关键词，比如 CME',
+                              ),
+                        )
+                      : treeNodes,
+            ),
+            // 左栏底部：搜索
+            h(
+              'div',
+              { className: 'kb-side-foot' },
               h(
                 'div',
-                // key 让切换笔记时整个正文区重挂，滚动位置自然回到顶部
-                { className: 'kb-preview-body', key: activePath },
-                detailLoading
+                { className: 'kb-search-box' },
+                h('input', {
+                  className: 'kb-search-input',
+                  type: 'search',
+                  value: query,
+                  placeholder: '搜索标题、症状、标签',
+                  'aria-label': '搜索笔记',
+                  onChange: (event) => setQuery(event.target.value),
+                  onKeyDown: (event) => {
+                    if (event.key === 'Escape' && query !== '') {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      clearSearch()
+                    }
+                  },
+                }),
+                query !== ''
+                  ? h(
+                      'button',
+                      {
+                        className: 'kb-search-clear',
+                        onClick: clearSearch,
+                        title: '清除搜索（Esc）',
+                        'aria-label': '清除搜索',
+                        type: 'button',
+                      },
+                      '×',
+                    )
+                  : null,
+              ),
+              searching
+                ? h(
+                    'div',
+                    { className: 'kb-search-hint' },
+                    bodyHitLoading ? '…' : `${visible.length} / ${total}`,
+                  )
+                : null,
+            ),
+          ),
+
+          // 分隔条
+          h('div', {
+            className: `kb-split${resizing ? ' kb-split-on' : ''}`,
+            onMouseDown: startResize,
+            role: 'separator',
+            'aria-orientation': 'vertical',
+            'aria-label': '调整文件树宽度',
+            title: '拖动调整宽度',
+          }),
+
+          // 右栏：正文
+          h(
+            'div',
+            { className: 'kb-main' },
+            activePath
+              ? h(
+                  'div',
+                  { className: 'kb-main-head' },
+                  h('h2', { className: 'kb-main-title' }, detailTitle),
+                  h(
+                    'div',
+                    { className: 'kb-main-meta' },
+                    detailStatus
+                      ? h('span', { className: 'kb-main-status' }, detailStatus)
+                      : null,
+                    detailUpdated
+                      ? h('span', { className: 'kb-main-date' }, detailUpdated)
+                      : null,
+                    detailTags.length > 0
+                      ? h(
+                          'div',
+                          { className: 'kb-main-tags' },
+                          detailTags.map((tag) =>
+                            h('span', { key: tag, className: 'kb-tag' }, tag),
+                          ),
+                        )
+                      : null,
+                  ),
+                )
+              : null,
+            h(
+              'div',
+              // key 让切换笔记时正文重挂，滚动位置回到顶部
+              { className: 'kb-main-body', key: activePath ?? '__empty__' },
+              activePath
+                ? detailLoading
                   ? h('div', { className: 'kb-note' }, '载入中…')
                   : detailError
                     ? h('div', { className: 'kb-note kb-err' }, `读取失败：${detailError}`)
                     : bodyNodes && bodyNodes.length > 0
                       ? h('div', { className: 'kb-md' }, ...bodyNodes)
-                      : h('div', { className: 'kb-note' }, '（这篇没有正文）'),
-              ),
-            )
-          : null,
+                      : h('div', { className: 'kb-note' }, '（这篇没有正文）')
+                : h(
+                    'div',
+                    { className: 'kb-placeholder' },
+                    h(DocIcon, null),
+                    h('span', null, '从左侧选择一篇笔记'),
+                  ),
+            ),
+          ),
+        ),
       )
     }
 
