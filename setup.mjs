@@ -172,14 +172,34 @@ function cmdCheck() {
     report.problems.push('还没有 cordis.patch.yml，需要跑 setup.mjs write --vault <路径>')
   }
 
-  // profile 里有没有链接
+  // profile 里有没有链接。
+  // 光看「存在」不够：链接可能指向另一个副本（比如你在临时目录克隆了一份来试，
+  // 而 profile 里注册的还是老的那份）。那样 check 会说「已注册」，但重启后
+  // 加载的并不是你手上这份代码 —— 必须比对链接指向的目录。
   const profile = path.join(os.homedir(), '.dsh', 'profiles', 'desktop')
   const link = path.join(profile, 'node_modules', '@local', 'dsh-plugin-obsidian')
   report.linked = fs.existsSync(link)
-  if (!report.linked) report.problems.push('插件还没注册进 profile，需要跑 register.mjs')
+  report.linkedTo = null
+  if (report.linked) {
+    try {
+      report.linkedTo = fs.realpathSync(link)
+    } catch {
+      report.linkedTo = null
+    }
+    const same = report.linkedTo && path.resolve(report.linkedTo).toLowerCase() === path.resolve(PLUGIN_DIR).toLowerCase()
+    report.linkedHere = !!same
+    if (!same) {
+      report.problems.push(
+        `profile 里注册的是另一个副本（${report.linkedTo}），不是当前目录；要跑 register.mjs 重新指向`,
+      )
+    }
+  } else {
+    report.linkedHere = false
+    report.problems.push('插件还没注册进 profile，需要跑 register.mjs')
+  }
 
   // 装完的标志：三个条件全满足
-  report.ready = report.problems.length === 0 && report.linked && !!report.vault?.ok
+  report.ready = report.problems.length === 0 && report.linkedHere && !!report.vault?.ok
 
   if (JSON_OUT) {
     console.log(JSON.stringify(report, null, 2))
@@ -193,7 +213,10 @@ function cmdCheck() {
         `vault 状态  ${report.vault.ok ? `OK，${report.vault.mdCount} 篇 .md` : `不可用：${report.vault.reason}`}`,
       )
     }
-    console.log(`已注册      ${report.linked ? '是' : '否'}`)
+    console.log(`已注册      ${report.linkedHere ? '是' : report.linked ? '指向别处' : '否'}`)
+    if (report.linked && !report.linkedHere && report.linkedTo) {
+      console.log(`            → ${report.linkedTo}`)
+    }
     console.log(`就绪        ${report.ready ? '是（重启 DSH 即可用）' : '否'}`)
     for (const n of report.notes) console.log(`提示        ${n}`)
     for (const p of report.problems) console.log(`问题        ${p}`)

@@ -384,11 +384,38 @@ t('装完时 check 退出码 0 且 ready 为真', () => {
   const r = run(['check', '--json'])
   const obj = JSON.parse(r.out)
   // 这台机器上插件是注册过的，所以应该 ready
-  if (obj.linked) {
+  if (obj.linkedHere) {
     eq(r.code, 0, `应该 0，problems: ${JSON.stringify(obj.problems)}`)
     eq(obj.ready, true, 'ready 应该是 true')
   } else {
-    eq(obj.ready, false, '没注册时 ready 应该是 false')
+    eq(obj.ready, false, '没注册到当前目录时 ready 应该是 false')
+  }
+})
+
+// 缺陷 3：光看「profile 里有链接」不够。
+// 在临时目录克隆一份来试时，profile 里注册的还是老的那份，
+// check 却说「已注册」——重启后加载的不是手上这份代码。
+t('check 能识别链接指向另一个副本', () => {
+  const src = fs.readFileSync(SETUP, 'utf8')
+  ok(src.includes('realpathSync'), '没有解析链接真实指向')
+  ok(src.includes('linkedHere'), '没有 linkedHere 判定字段')
+  ok(src.includes('指向别处'), '输出里没有「指向别处」这个状态')
+})
+
+t('check --json 带 linkedHere 字段', () => {
+  const r = run(['check', '--json'])
+  const obj = JSON.parse(r.out)
+  ok(typeof obj.linkedHere === 'boolean', '缺 linkedHere 布尔字段')
+})
+
+t('链接指向别处时 ready 必须为假', () => {
+  const r = run(['check', '--json'])
+  const obj = JSON.parse(r.out)
+  if (obj.linked && !obj.linkedHere) {
+    eq(obj.ready, false, '指向别处时不能报 ready')
+    ok(obj.problems.some((p) => p.includes('另一个副本')), `没报指向问题：${obj.problems.join(' / ')}`)
+  } else {
+    ok(true) // 本机指向自己，跳过
   }
 })
 
