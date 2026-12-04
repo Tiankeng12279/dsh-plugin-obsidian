@@ -5,14 +5,21 @@
  * 这个脚本是给 **agent** 用的，不是给人交互的。
  * 人看 README「安装」一节；agent 按 README 的步骤调用这个脚本。
  *
- *   node setup.mjs check                        体检：环境 + 现有配置
- *   node setup.mjs detect                       找候选 vault，输出 JSON
+ *   node setup.mjs check                        体检：环境 + 现有配置 + 注册状态
+ *   node setup.mjs detect                       找候选 vault，输出候选列表
  *   node setup.mjs write --vault <路径> [--source <名>=<路径>]...
- *                                               生成 cordis.patch.yml
+ *                                               把配置写进 DSH 的 profile patch
  *   node setup.mjs verify                       验证配置指向的 vault 可用
  *
- * 全部输出为可解析的文本（check/detect 的 JSON 部分用 --json 输出纯 JSON）。
- * 出错时退出码非 0，并把原因打到 stderr。
+ * 全部输出为可解析文本（--json 输出纯 JSON）。出错退出码非 0。
+ *
+ * 为什么写 profile patch 而不是插件目录的 yml：
+ *   DSH 的配置分层加载，优先级从低到高是
+ *     bundle patch（package.json 的 dsh.bundle.patch）
+ *     profile patch（~/.dsh/profiles/<名>/cordis.patch.yml）
+ *     home patch（~/.dsh/cordis.patch.yml）
+ *   插件目录里的 yml 只是发布时带的**默认值**，用户改了也不会被读。
+ *   用户级配置必须写进 profile patch。
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -21,8 +28,18 @@ import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 
 const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url))
-const PATCH = path.join(PLUGIN_DIR, 'cordis.patch.yml')
-const EXAMPLE = path.join(PLUGIN_DIR, 'cordis.patch.example.yml')
+const PKG = JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, 'package.json'), 'utf8'))
+const PLUGIN_NAME = PKG.name
+
+// 用户主目录：优先环境变量，再退回 os.homedir()。
+// Windows 上 os.homedir() 有时读注册表而不认 USERPROFILE，
+// 环境变量优先能保证测试和 CI 里可覆盖。
+const HOME =
+  process.env.DSH_USER_HOME ||
+  process.env.USERPROFILE ||
+  process.env.HOME ||
+  os.homedir()
+const DSH_HOME = process.env.DSH_HOME || path.join(HOME, '.dsh')
 
 const argv = process.argv.slice(2)
 const cmd = argv[0] ?? 'check'
@@ -42,6 +59,41 @@ const die = (msg, code = 1) => {
   console.error(msg)
   process.exit(code)
 }
+
+/* ------------------------------------------------------------------ */
+/* profile 定位                                                        */
+
+/** 找出要操作的 profile 目录。--profile 优先，否则 desktop，再否则第一个存在的。 */
+function resolveProfile() {
+  const explicit = flag('--profile')
+  if (explicit) {
+    const p = path.resolve(expand(explicit))
+    if (!fs.existsSync(p)) die(`profile 目录不存在：${p}`)
+    return p
+  }
+  const profilesDir = path.join(DSH_HOME, 'profiles')
+  const desktop = path.join(profilesDir, 'desktop')
+  if (fs.existsSync(desktop)) return desktop
+  if (fs.existsSync(profilesDir)) {
+    try {
+      const dirs = fs
+        .readdirSync(profilesDir, { withFileTypes: true })
+        .filter((e) => e.isDirectory())
+        .map((e) => path.join(profilesDir, e.name))
+      if (dirs.length === 1) return dirs[0]
+      if (dirs.length > 1) {
+        die(`有多个 profile，用 --profile 指定：\n${dirs.map((d) => '  ' + d).join('\n')}`)
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return desktop
+}
+
+const PROFILE_DIR = resolveProfile()
+const PROFILE_PATCH = path.join(PROFILE_DIR, 'cordis.patch.yml')
+const PROFILE_PKG = path.join(PROFILE_DIR, 'package.json')
 
 /* ------------------------------------------------------------------ */
 /* 路径处理                                                            */
@@ -93,130 +145,229 @@ function inspectVault(dir) {
 }
 
 /* ------------------------------------------------------------------ */
-/* YAML                                                                */
+/* profile patch 读写                                                  */
+/*
+ * profile patch 是一个顶层 YAML 数组，每个条目形如：
+ *   - id: obsidian
+ *     name: dsh-plugin-obsidian
+ *     config:
+ *       vaultPath: ...
+ *
+ * 这个文件里还有注释和 !!js 标签，整份 YAML 解析再序列化会丢注释。
+ * 所以按「顶层 `- ` 开头的行」切块，只替换/追加我们要的那一块。
+ */
 
-/** 值里含特殊字符就加单引号；Windows 反斜杠路径必须加引号。 */
+/** 把 patch 文本切成块。返回 [{ id, text }]，注释和空行归到前一块。 */
+function splitPatchBlocks(text) {
+  const lines = text.split('\n')
+  const blocks = []
+  let cur = null
+  for (const line of lines) {
+    if (/^- /.test(line)) {
+      if (cur) blocks.push(cur)
+      cur = { lines: [line] }
+    } else if (cur) {
+      cur.lines.push(line)
+    } else {
+      // 文件头注释
+      blocks.push({ lines: [line], head: true })
+    }
+  }
+  if (cur) blocks.push(cur)
+  return blocks.map((b) => {
+    const text = b.lines.join('\n')
+    const m = text.match(/^-\s+id:\s*(\S+)/m)
+    return { id: m ? m[1].replace(/['"]/g, '') : null, text, head: !!b.head }
+  })
+}
+
+/** 从 profile patch 里读出 obsidian 条目的 vaultPath。 */
+function readConfigFromProfile() {
+  if (!fs.existsSync(PROFILE_PATCH)) return null
+  let text
+  try {
+    text = fs.readFileSync(PROFILE_PATCH, 'utf8')
+  } catch {
+    return null
+  }
+  const block = splitPatchBlocks(text).find((b) => b.id === 'obsidian')
+  if (!block) return null
+
+  const vm = block.text.match(/^\s+vaultPath:\s*(.+)$/m)
+  let vaultPath = vm ? vm[1].trim() : null
+  if (vaultPath) {
+    if (
+      (vaultPath.startsWith("'") && vaultPath.endsWith("'")) ||
+      (vaultPath.startsWith('"') && vaultPath.endsWith('"'))
+    ) {
+      vaultPath = vaultPath.slice(1, -1).replace(/''/g, "'")
+    }
+  }
+  const idx = block.text.match(/^\s+indexFile:\s*(.+)$/m)
+  return {
+    vaultPath,
+    indexFile: idx ? idx[1].trim().replace(/^['"]|['"]$/g, '') : 'INDEX.md',
+    raw: block.text,
+  }
+}
+
 function yamlStr(s) {
   const str = String(s)
   if (/^[A-Za-z0-9_./~:-]+$/.test(str)) return str
   return `'${str.replace(/'/g, "''")}'`
 }
 
-function buildYml({ vaultPath, sources }) {
+function buildBlock({ vaultPath, sources }) {
   const L = []
-  L.push('# 由 setup.mjs 生成。重跑 setup.mjs write 会覆盖本文件。')
-  L.push('# 模板与字段说明见 cordis.patch.example.yml')
-  L.push('')
-  L.push('- insert:')
-  L.push('    - id: obsidian')
-  L.push("      name: '@local/dsh-plugin-obsidian'")
-  L.push('      config:')
-  L.push(`        vaultPath: ${yamlStr(vaultPath)}`)
-  L.push('        indexFile: INDEX.md')
-  L.push('        ignore:')
+  L.push('- id: obsidian')
+  L.push(`  name: ${yamlStr(PLUGIN_NAME)}`)
+  L.push('  config:')
+  L.push(`    vaultPath: ${yamlStr(vaultPath)}`)
+  L.push('    indexFile: INDEX.md')
+  L.push('    ignore:')
   for (const ig of ['.obsidian', '.trash', 'node_modules', '.git', 'build', '.gradle']) {
-    L.push(`          - ${ig}`)
+    L.push(`      - ${ig}`)
   }
   if (!sources.length) {
-    L.push('        sources: []')
+    L.push('    sources: []')
   } else {
-    L.push('        # 只读来源：能搜能读，不能写。')
-    L.push('        sources:')
+    L.push('    sources:')
     for (const s of sources) {
-      L.push(`          - name: ${yamlStr(s.name)}`)
-      L.push(`            path: ${yamlStr(s.path)}`)
+      L.push(`      - name: ${yamlStr(s.name)}`)
+      L.push(`        path: ${yamlStr(s.path)}`)
     }
   }
-  return L.join('\n') + '\n'
+  return L.join('\n')
 }
 
-/** 从现有 yml 里抠出 vaultPath（够用的极简解析）。 */
-function readVaultFromPatch() {
-  if (!fs.existsSync(PATCH)) return null
-  const txt = fs.readFileSync(PATCH, 'utf8')
-  const m = txt.match(/^\s*vaultPath:\s*(.+)$/m)
-  if (!m) return null
-  let v = m[1].trim()
-  if ((v.startsWith("'") && v.endsWith("'")) || (v.startsWith('"') && v.endsWith('"'))) {
-    v = v.slice(1, -1).replace(/''/g, "'")
+/** 把 obsidian 条目写进 profile patch（有则替换，无则追加）。 */
+function upsertProfilePatch(config) {
+  const block = buildBlock(config)
+  let text = fs.existsSync(PROFILE_PATCH) ? fs.readFileSync(PROFILE_PATCH, 'utf8') : '[]\n'
+
+  // 空数组 `[]` 直接当空文件处理
+  if (/^\s*\[\s*\]\s*$/.test(text)) text = ''
+
+  const blocks = splitPatchBlocks(text)
+  const idx = blocks.findIndex((b) => b.id === 'obsidian')
+
+  let out
+  if (idx >= 0) {
+    blocks[idx] = { id: 'obsidian', text: block, head: false }
+    out = blocks.map((b) => b.text).join('\n')
+  } else {
+    const body = blocks.map((b) => b.text).join('\n')
+    out = body.trim() ? `${body.replace(/\n+$/, '')}\n${block}\n` : `${block}\n`
   }
-  return v
+
+  fs.mkdirSync(path.dirname(PROFILE_PATCH), { recursive: true })
+  if (fs.existsSync(PROFILE_PATCH)) {
+    fs.copyFileSync(PROFILE_PATCH, `${PROFILE_PATCH}.bak-obsidian`)
+  }
+  fs.writeFileSync(PROFILE_PATCH, out, 'utf8')
+  return { replaced: idx >= 0 }
+}
+
+/* ------------------------------------------------------------------ */
+/* 注册状态                                                            */
+
+/** profile 里有没有指向本目录的链接。 */
+function linkState() {
+  const link = path.join(PROFILE_DIR, 'node_modules', PLUGIN_NAME)
+  if (!fs.existsSync(link)) return { exists: false, here: false, to: null }
+  let to = null
+  try {
+    to = fs.realpathSync(link)
+  } catch {
+    to = null
+  }
+  const here = !!to && path.resolve(to).toLowerCase() === path.resolve(PLUGIN_DIR).toLowerCase()
+  return { exists: true, here, to }
+}
+
+/** profile 的 package.json 里有没有声明这个包。 */
+function depState() {
+  if (!fs.existsSync(PROFILE_PKG)) return { declared: false, bundled: false }
+  try {
+    const pkg = JSON.parse(fs.readFileSync(PROFILE_PKG, 'utf8'))
+    return {
+      declared: Object.hasOwn(pkg.dependencies ?? {}, PLUGIN_NAME),
+      bundled: (pkg.dsh?.profile?.bundles ?? []).includes(PLUGIN_NAME),
+    }
+  } catch {
+    return { declared: false, bundled: false }
+  }
 }
 
 /* ------------------------------------------------------------------ */
 /* 命令                                                                */
 
 function cmdCheck() {
-  const report = { node: process.version, pluginDir: PLUGIN_DIR, problems: [], notes: [] }
+  const report = {
+    node: process.version,
+    pluginName: PLUGIN_NAME,
+    pluginDir: PLUGIN_DIR,
+    profileDir: PROFILE_DIR,
+    profilePatch: PROFILE_PATCH,
+    problems: [],
+    notes: [],
+  }
 
   const major = Number(process.version.replace(/^v/, '').split('.')[0])
   if (major < 18) report.problems.push(`Node 版本过低（${process.version}），需要 18+`)
 
-  for (const f of ['index.js', 'client.js', 'routes.js', 'register.mjs', 'cordis.patch.example.yml']) {
+  for (const f of ['index.js', 'client.js', 'routes.js', 'register.mjs']) {
     if (!fs.existsSync(path.join(PLUGIN_DIR, f))) report.problems.push(`缺文件：${f}`)
   }
 
-  report.patchExists = fs.existsSync(PATCH)
-  if (report.patchExists) {
-    report.vaultPath = readVaultFromPatch()
-    if (!report.vaultPath) {
-      report.problems.push('cordis.patch.yml 里没有 vaultPath')
-    } else {
-      const r = inspectVault(expand(report.vaultPath))
-      report.vault = { path: expand(report.vaultPath), ...r }
-      if (!r.ok) report.problems.push(`vault 不可用：${r.reason}`)
-    }
+  // 配置
+  const cfg = readConfigFromProfile()
+  report.config = cfg
+  if (!cfg) {
+    report.problems.push(`profile patch 里没有 obsidian 配置，跑 setup.mjs write --vault <路径>`)
+  } else if (!cfg.vaultPath) {
+    report.problems.push('obsidian 条目里没有 vaultPath')
   } else {
-    // 没配置就是没装完 —— 算问题，不是「提示」。
-    // 之前放在 notes 里导致退出码 0，agent 会误判「已经装好了」。
-    report.problems.push('还没有 cordis.patch.yml，需要跑 setup.mjs write --vault <路径>')
+    const r = inspectVault(expand(cfg.vaultPath))
+    report.vault = { path: expand(cfg.vaultPath), ...r }
+    if (!r.ok) report.problems.push(`vault 不可用：${r.reason}`)
   }
 
-  // profile 里有没有链接。
-  // 光看「存在」不够：链接可能指向另一个副本（比如你在临时目录克隆了一份来试，
-  // 而 profile 里注册的还是老的那份）。那样 check 会说「已注册」，但重启后
-  // 加载的并不是你手上这份代码 —— 必须比对链接指向的目录。
-  const profile = path.join(os.homedir(), '.dsh', 'profiles', 'desktop')
-  const link = path.join(profile, 'node_modules', '@local', 'dsh-plugin-obsidian')
-  report.linked = fs.existsSync(link)
-  report.linkedTo = null
-  if (report.linked) {
-    try {
-      report.linkedTo = fs.realpathSync(link)
-    } catch {
-      report.linkedTo = null
-    }
-    const same = report.linkedTo && path.resolve(report.linkedTo).toLowerCase() === path.resolve(PLUGIN_DIR).toLowerCase()
-    report.linkedHere = !!same
-    if (!same) {
-      report.problems.push(
-        `profile 里注册的是另一个副本（${report.linkedTo}），不是当前目录；要跑 register.mjs 重新指向`,
-      )
-    }
-  } else {
-    report.linkedHere = false
-    report.problems.push('插件还没注册进 profile，需要跑 register.mjs')
-  }
+  // 注册
+  const ls = linkState()
+  const ds = depState()
+  report.linked = ls.exists
+  report.linkedHere = ls.here
+  report.linkedTo = ls.to
+  report.declared = ds.declared
+  report.bundled = ds.bundled
 
-  // 装完的标志：三个条件全满足
-  report.ready = report.problems.length === 0 && report.linkedHere && !!report.vault?.ok
+  if (!ls.exists) {
+    report.problems.push('插件没链接进 profile，跑 register.mjs')
+  } else if (!ls.here) {
+    report.problems.push(`profile 里链接的是另一个副本（${ls.to}），不是当前目录；跑 register.mjs 重新指向`)
+  }
+  if (!ds.declared) report.problems.push('profile 的 package.json 没声明依赖，跑 register.mjs')
+  if (!ds.bundled) report.problems.push('profile 的 dsh.profile.bundles 里没有这个包，跑 register.mjs')
+
+  report.ready = report.problems.length === 0 && report.vault?.ok === true
 
   if (JSON_OUT) {
     console.log(JSON.stringify(report, null, 2))
   } else {
     console.log(`node        ${report.node}`)
+    console.log(`包名        ${report.pluginName}`)
     console.log(`插件目录    ${report.pluginDir}`)
-    console.log(`配置文件    ${report.patchExists ? '有' : '没有'}`)
-    if (report.vaultPath) console.log(`vaultPath   ${report.vaultPath}`)
+    console.log(`profile     ${report.profileDir}`)
+    console.log(`配置        ${cfg ? '有' : '没有'}（${PROFILE_PATCH}）`)
+    if (cfg?.vaultPath) console.log(`vaultPath   ${cfg.vaultPath}`)
     if (report.vault) {
       console.log(
         `vault 状态  ${report.vault.ok ? `OK，${report.vault.mdCount} 篇 .md` : `不可用：${report.vault.reason}`}`,
       )
     }
-    console.log(`已注册      ${report.linkedHere ? '是' : report.linked ? '指向别处' : '否'}`)
-    if (report.linked && !report.linkedHere && report.linkedTo) {
-      console.log(`            → ${report.linkedTo}`)
-    }
+    console.log(`已注册      ${ls.here ? '是' : ls.exists ? '指向别处' : '否'}`)
+    if (ls.exists && !ls.here && ls.to) console.log(`            → ${ls.to}`)
     console.log(`就绪        ${report.ready ? '是（重启 DSH 即可用）' : '否'}`)
     for (const n of report.notes) console.log(`提示        ${n}`)
     for (const p of report.problems) console.log(`问题        ${p}`)
@@ -228,8 +379,6 @@ function cmdDetect() {
   const home = os.homedir()
   const seen = new Set()
   const out = []
-
-  // 插件自己不是 vault，别把自己列进候选。
   const SELF = path.resolve(PLUGIN_DIR)
 
   const consider = (p) => {
@@ -241,14 +390,11 @@ function cmdDetect() {
     if (r.ok) out.push({ path: dir, mdCount: r.mdCount, hasObsidian: !!r.hasObsidian })
   }
 
-  // 1. 现有配置指向的（最可信：上次装过）
-  const cur = readVaultFromPatch()
-  if (cur) consider(cur)
+  // 1. 现有配置指向的
+  const cfg = readConfigFromProfile()
+  if (cfg?.vaultPath) consider(cfg.vaultPath)
 
-  // 2. 用户主目录下的常见位置。
-  //    注意：这里**只扫 home 里**，不写死任何开发机的绝对路径。
-  //    写死会导致在别人机器上 detect 出根本不存在的目录，
-  //    或者更糟——认出上一个用户的知识库。
+  // 2. 用户主目录下的常见位置。不写死任何开发机绝对路径。
   for (const p of [
     path.join(home, 'Documents', 'ObsidianVault'),
     path.join(home, 'Documents', '知识库'),
@@ -262,7 +408,7 @@ function cmdDetect() {
     consider(p)
   }
 
-  // 3. 扫 home 一层子目录 + Documents 一层子目录
+  // 3. 扫 home 一层 + Documents 一层
   for (const base of [home, path.join(home, 'Documents')]) {
     if (!fs.existsSync(base)) continue
     try {
@@ -274,7 +420,7 @@ function cmdDetect() {
     }
   }
 
-  // 4. 显式指定额外的搜索根（给非标准布局用）
+  // 4. --root 指定额外搜索根
   for (const extra of flags('--root')) {
     const dir = expand(extra)
     if (!fs.existsSync(dir)) continue
@@ -324,13 +470,9 @@ function cmdWrite() {
     sources.push({ name: name || path.basename(p), path: p })
   }
 
-  if (fs.existsSync(PATCH)) {
-    fs.copyFileSync(PATCH, `${PATCH}.bak`)
-    console.log(`旧配置备份到 ${path.basename(PATCH)}.bak`)
-  }
-  fs.writeFileSync(PATCH, buildYml({ vaultPath, sources }), 'utf8')
+  const { replaced } = upsertProfilePatch({ vaultPath, sources })
 
-  console.log(`✓ 写入 ${PATCH}`)
+  console.log(`✓ ${replaced ? '更新' : '写入'} ${PROFILE_PATCH}`)
   console.log(`  vaultPath: ${vaultPath}（${info.mdCount} 篇 .md）`)
   if (sources.length) {
     console.log(`  只读来源 ${sources.length} 个：`)
@@ -338,31 +480,29 @@ function cmdWrite() {
   } else {
     console.log('  只读来源：无')
   }
+  if (replaced) console.log(`  旧配置备份：${path.basename(PROFILE_PATCH)}.bak-obsidian`)
   console.log('')
   console.log('下一步：node register.mjs')
   process.exit(0)
 }
 
 function cmdVerify() {
-  const raw = readVaultFromPatch()
-  if (!raw) die('没有 cordis.patch.yml，或里面没有 vaultPath。先跑 setup.mjs write。')
+  const cfg = readConfigFromProfile()
+  if (!cfg) die(`profile patch 里没有 obsidian 配置（${PROFILE_PATCH}）。先跑 setup.mjs write。`)
+  if (!cfg.vaultPath) die('obsidian 条目里没有 vaultPath。')
 
-  const vaultPath = expand(raw)
+  const vaultPath = expand(cfg.vaultPath)
   const info = inspectVault(vaultPath)
   if (!info.ok) die(`✗ vault 不可用：${vaultPath}\n  原因：${info.reason}`)
 
   console.log(`✓ vault 可用：${vaultPath}`)
   console.log(`  ${info.mdCount} 篇 .md${info.hasObsidian ? '，检测到 .obsidian' : ''}`)
 
-  // 顺手看看 indexFile 在不在
-  const txt = fs.readFileSync(PATCH, 'utf8')
-  const im = txt.match(/^\s*indexFile:\s*(.+)$/m)
-  const idx = im ? im[1].trim().replace(/^['"]|['"]$/g, '') : 'INDEX.md'
-  const idxPath = path.join(vaultPath, idx)
+  const idxPath = path.join(vaultPath, cfg.indexFile || 'INDEX.md')
   if (fs.existsSync(idxPath)) {
-    console.log(`  索引文件 ${idx} 存在`)
+    console.log(`  索引文件 ${cfg.indexFile} 存在`)
   } else {
-    console.log(`  索引文件 ${idx} 还没有（第一次写笔记或跑 obsidian_index 后会生成）`)
+    console.log(`  索引文件 ${cfg.indexFile} 还没有（第一次写笔记或跑 obsidian_index 后会生成）`)
   }
   process.exit(0)
 }
@@ -382,17 +522,23 @@ switch (cmd) {
   case 'verify':
     cmdVerify()
     break
+  case 'profile':
+    console.log(PROFILE_DIR)
+    break
   case '-h':
   case '--help':
   case 'help':
     console.log(
       [
         '用法：',
-        '  node setup.mjs check                    体检环境与现有配置',
-        '  node setup.mjs detect [--json]          找候选 vault',
-        '  node setup.mjs write --vault <路径>     生成 cordis.patch.yml',
+        '  node setup.mjs check                    体检环境、配置、注册状态',
+        '  node setup.mjs detect [--json]          找候选 vault（--root 指定搜索根）',
+        '  node setup.mjs write --vault <路径>     写配置进 profile patch',
         '        [--source 名字=路径]...           可重复，加只读来源',
         '  node setup.mjs verify                   验证配置可用',
+        '  node setup.mjs profile                  打印 profile 目录',
+        '',
+        '全局参数：--profile <目录>  指定 profile（默认 desktop）',
         '',
         '安装流程见 README「安装」一节。',
       ].join('\n'),

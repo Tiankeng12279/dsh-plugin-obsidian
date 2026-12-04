@@ -166,14 +166,30 @@ sources:
 > **给 agent 的说明**：这一节是写给你执行的，不是给人读的。
 > 按顺序做完，每步都有验收。**第 2 步必须问用户，不能自己猜路径。**
 
-`setup.mjs` 提供四个命令，都是给你调的：
+### 先搞清配置写在哪
+
+DSH 的配置**分层加载**，优先级从低到高：
+
+| 层 | 位置 | 谁改 |
+|---|---|---|
+| bundle patch | 插件包里 `cordis.patch.example.yml` | 作者，只放默认值 |
+| **profile patch** | `~/.dsh/profiles/<名>/cordis.patch.yml` | **用户，`setup.mjs write` 写这里** |
+| home patch | `~/.dsh/cordis.patch.yml` | 用户，全局 |
+
+**改插件目录里的 yml 不生效**——它只是发布时带的默认值，会被 profile patch 覆盖。
+`setup.mjs write` 写的是 profile patch，那才是生效的位置。
+
+`setup.mjs` 提供这些命令：
 
 ```bash
-node setup.mjs check      # 体检：环境、现有配置、vault 是否可用、有没有注册
-node setup.mjs detect     # 找候选 vault（加 --json 输出机器可读，--root 指定搜索根）
-node setup.mjs write      # 生成配置
-node setup.mjs verify     # 验证配置指向的 vault 真的能用
+node setup.mjs check      # 体检：环境、配置、vault、注册状态
+node setup.mjs detect     # 找候选 vault（--json 机器可读，--root 指定搜索根）
+node setup.mjs write      # 写配置进 profile patch
+node setup.mjs verify     # 验证配置指向的 vault 能用
+node setup.mjs profile    # 打印当前操作的 profile 目录
 ```
+
+全局参数 `--profile <目录>` 可指定 profile，默认 `desktop`。
 
 ### 第 1 步：体检
 
@@ -186,12 +202,16 @@ node setup.mjs check
 
 ```
 node        v24.19.0
+包名        dsh-plugin-obsidian
 插件目录    D:\solo\dsh-plugin-obsidian
-配置文件    没有
+profile     C:\Users\you\.dsh\profiles\desktop
+配置        没有（C:\Users\you\.dsh\profiles\desktop\cordis.patch.yml）
 已注册      否
 就绪        否
-问题        还没有 cordis.patch.yml，需要跑 setup.mjs write --vault <路径>
-问题        插件还没注册进 profile，需要跑 register.mjs
+问题        profile patch 里没有 obsidian 配置，跑 setup.mjs write --vault <路径>
+问题        插件没链接进 profile，跑 register.mjs
+问题        profile 的 package.json 没声明依赖，跑 register.mjs
+问题        profile 的 dsh.profile.bundles 里没有这个包，跑 register.mjs
 ```
 
 看到 `就绪 是（重启 DSH 即可用）` 才算装完，**不用继续往下走**。
@@ -232,7 +252,7 @@ node setup.mjs write --vault "<用户确认的路径>"
 成功：
 
 ```
-✓ 写入 ...\cordis.patch.yml
+✓ 写入 C:\Users\you\.dsh\profiles\desktop\cordis.patch.yml
   vaultPath: D:\notes\MyVault（42 篇 .md）
   只读来源：无
 ```
@@ -251,6 +271,9 @@ vault 不可用：D:\随便写的
 | `目录不存在` | 问用户是不是打错了，或要不要新建 |
 | `这个目录里没有 .md 文件` | 提醒「这看起来不是知识库」，确认是否继续 |
 | `这不是目录` | 用户给的是文件路径，要的是目录 |
+
+**已有 profile patch 不会被写坏**：只替换/追加 `id: obsidian` 那一条，
+其他条目和文件头注释都留着，改之前自动备份成 `.bak-obsidian`。
 
 写完可以再验一次：
 
@@ -284,6 +307,9 @@ node register.mjs
 node setup.mjs check     # 「已注册」应该是「是」
 ```
 
+如果显示 `已注册 指向别处`，说明 profile 里链接的是另一个副本
+（常见于在临时目录克隆一份来试），跑 `register.mjs` 重新指向即可。
+
 ### 第 6 步：告诉用户重启
 
 插件在 DSH 启动时加载，**必须重启**。告诉用户：
@@ -298,6 +324,8 @@ node setup.mjs check     # 「已注册」应该是「是」
 | 重启后没有书本图标 | 没重启 / 注册失败 | `node register.mjs`，看输出 |
 | 面板空白、显示「读不到笔记」 | `vaultPath` 错 | `node setup.mjs check` 看 vault 状态 |
 | 工具报「知识库目录不存在」 | 同上 | 同上，或重跑 `write` |
+| 改了 `vaultPath` 不生效 | 改的是插件目录的 yml | 用 `setup.mjs write`，写的是 profile patch |
+| `已注册 指向别处` | profile 链到别的副本 | 跑 `register.mjs` |
 | 改了 `index.js` 没生效 | 模块代际在内存里 | `--uninstall` 再装 |
 | `write` 说「vault 不可用」 | 路径错 / 目录里没 md | 问用户要正确路径 |
 
@@ -309,10 +337,27 @@ node register.mjs --uninstall
 
 **不会删你的笔记**，只是从 profile 里摘掉链接。
 
+### 从 npm 安装
+
+```bash
+npm install -g dsh-plugin-obsidian    # 或 npm install dsh-plugin-obsidian
+node $(npm root -g)/dsh-plugin-obsidian/setup.mjs check
+```
+
+装完照上面的第 2 步往下走。
+
 ## 配置
 
-完整模板见 [`cordis.patch.example.yml`](cordis.patch.example.yml)。
-真正的 `cordis.patch.yml` 已被 `.gitignore` 忽略——它含个人路径，不该进版本库。
+配置写在 **profile patch**：`~/.dsh/profiles/<名>/cordis.patch.yml`。
+
+不要手改插件包里的 `cordis.patch.example.yml`——那只是发布时带的默认值，
+DSH 读它作底，然后被 profile patch 覆盖。改了不生效。
+
+用 `setup.mjs write` 写，它会：
+
+- 只替换/追加 `id: obsidian` 那一条，**其他条目和注释都留着**
+- 改之前自动备份成 `cordis.patch.yml.bak-obsidian`
+- 写之前先验证 vault 可用，不合格就不写
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
@@ -357,7 +402,7 @@ source: 故障分析报告-2026-10-25-createdeco并行加载竞态.md
 
 ## 测试
 
-十一个测试文件，共 **463 项断言**，全部离线跑（不碰真实 vault 和 GitHub）：
+十一个测试文件，共 **468 项断言**，全部离线跑（不碰真实 vault、真实 profile 和 GitHub）：
 
 ```bash
 cd <插件目录>
@@ -366,12 +411,12 @@ node test/multi-source.mjs  #  12 项：多来源 + 扫描隔离
 node test/render.mjs        #  19 项：Markdown 渲染器
 node test/search.mjs        #   9 项：检索语义
 node test/ui.mjs            #  80 项：面板结构、树、标签过滤
-node test/routes.mjs        #  21 项：HTTP 路由
+node test/routes.mjs        #  24 项：HTTP 路由
 node test/scan.mjs          #  85 项：扫描 + 提示词生成
 node test/sync.mjs          #  91 项：同步全流程（隔离 bare 仓库，约 2.5 分钟）
 node test/skills.mjs        #  38 项：技能注册与分发
 node test/drag.mjs          #  54 项：拖拽引用 + 右侧栏树
-node test/setup.mjs         #  35 项：安装命令、坏路径拒绝、YAML 往返、新机器回归
+node test/setup.mjs         #  40 项：安装命令、profile patch 写入、新机器回归
 ```
 
 一次跑完：
@@ -383,7 +428,8 @@ done
 ```
 
 `sync.mjs` 在系统临时目录建本地 bare 仓库当 origin，**永远不碰真实仓库**。
-`setup.mjs` 测试用临时目录造假 vault，跑完会恢复你原来的 `cordis.patch.yml`。
+`setup.mjs` 测试用临时目录造假 vault 和假 profile（靠 `DSH_HOME` 指向），
+跑完自动清理，**不动你真实的 profile 和笔记**。
 
 ## 已验证
 

@@ -1,21 +1,24 @@
 # dsh-plugin-obsidian 的配置模板
 #
-# 不要直接改这个文件 —— 它只是个样板。
-# 运行 `node setup.mjs` 会问你的知识库在哪，然后生成真正的
-# `cordis.patch.yml`（已被 .gitignore 忽略，不会提交）。
+# 这是**发布时带的默认值**，由 package.json 的 dsh.bundle.patch 指向。
+# 改它对你自己的机器没用 —— DSH 会用它作底，然后被 profile patch 覆盖。
 #
-# 想手动配的话：把本文件复制成 cordis.patch.yml，改下面两处即可。
-#   vaultPath  —— 你的 Obsidian vault 目录（必须已存在）
-#   sources    —— 额外只读来源，不需要就留空数组
+# 想配置自己的知识库，跑：
+#   node setup.mjs write --vault <你的 vault 路径>
+# 它会写进 profile patch（~/.dsh/profiles/<名>/cordis.patch.yml），那才是生效的位置。
+#
+# 本文件保留一个占位 vaultPath，好处是：装完不配也不会崩，
+# 只是面板会提示「知识库目录不存在」并给出三条修法。
 
 - insert:
     - id: obsidian
-      name: '@local/dsh-plugin-obsidian'
+      name: dsh-plugin-obsidian
       config:
-        # 支持三种写法，随便挑一种：
-        #   D:/知识库/MyVault          （正斜杠，最省事）
-        #   D:\\知识库\\MyVault        （反斜杠要写两条）
-        #   ~/Documents/ObsidianVault （~ 会展开成用户主目录）
+        # 占位路径。真配置请用 setup.mjs write 写进 profile patch。
+        # 支持三种写法：
+        #   D:/notes/MyVault           （正斜杠，最省事）
+        #   'D:\notes\MyVault'         （反斜杠要加单引号）
+        #   ~/Documents/ObsidianVault  （~ 会展开成用户主目录）
         vaultPath: ~/Documents/ObsidianVault
 
         indexFile: INDEX.md

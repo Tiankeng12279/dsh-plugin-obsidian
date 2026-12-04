@@ -7,7 +7,7 @@
  *
  * 做的事：
  *   1. profile/package.json → dependencies 加 "link:<插件目录>"，dsh.profile.bundles 加包名；
- *   2. profile/node_modules/@local/dsh-plugin-obsidian → 指向本目录的 junction；
+ *   2. profile/node_modules/<包名> → 指向本目录的 junction；
  *   3. 打印"重启 DSH 生效"。
  */
 import fs from 'node:fs'
@@ -30,7 +30,9 @@ const PROFILE = opt(
   path.join(os.homedir(), '.dsh', 'profiles', 'desktop'),
 )
 const PROFILE_PKG = path.join(PROFILE, 'package.json')
-const LINK = path.join(PROFILE, 'node_modules', '@local', path.basename(NAME))
+// 链接位置跟随包名：scoped 包（@scope/name）落在 node_modules/@scope/name，
+// 裸名（name）直接落在 node_modules/name。
+const LINK = path.join(PROFILE, 'node_modules', ...NAME.split('/'))
 
 if (!fs.existsSync(PROFILE_PKG)) {
   console.error(`profile 不存在：${PROFILE_PKG}`)

@@ -1,9 +1,23 @@
 {
-  "name": "@local/dsh-plugin-obsidian",
+  "name": "dsh-plugin-obsidian",
   "version": "1.0.0",
-  "private": true,
+  "private": false,
   "type": "module",
-  "description": "Obsidian vault tools for DSH: frontmatter search, wikilink graph, backlinks, note read/write, index generation.",
+  "description": "DSH plugin for Obsidian vaults: frontmatter-aware search, wikilink graph, backlinks, note read/write, index generation, right-panel tree, drag-to-reference, GitHub sync.",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "obsidian",
+    "knowledge-base",
+    "notes",
+    "markdown",
+    "wikilink",
+    "second-brain"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js"
@@ -13,14 +27,20 @@
     "client.js",
     "routes.js",
     "skills.js",
+    "setup.mjs",
+    "register.mjs",
     "skills",
     "shared",
-    "cordis.patch.yml",
+    "cordis.patch.example.yml",
     "README.md"
   ],
+  "scripts": {
+    "setup": "node setup.mjs check",
+    "test": "node test/run.mjs && node test/multi-source.mjs && node test/render.mjs && node test/search.mjs && node test/routes.mjs && node test/skills.mjs && node test/drag.mjs && node test/setup.mjs"
+  },
   "dsh": {
     "bundle": {
-      "patch": "./cordis.patch.yml"
+      "patch": "./cordis.patch.example.yml"
     },
     "client": {
       "platform": "web",

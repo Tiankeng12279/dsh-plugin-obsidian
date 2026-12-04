@@ -13,7 +13,7 @@
  * Host 端也解析不到 profile 的 node_modules，所以只能自带一个轻量实现。
  */
 window.__ModuleLoader__.load({
-  id: '@local/dsh-plugin-obsidian',
+  id: 'dsh-plugin-obsidian',
   factory(require) {
     const React = require('react')
     const h = React.createElement
