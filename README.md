@@ -163,37 +163,169 @@ sources:
 
 ## 安装
 
+> **给 agent 的说明**：这一节是写给你执行的，不是给人读的。
+> 按顺序做完，每步都有验收。**第 2 步必须问用户，不能自己猜路径。**
+
+`setup.mjs` 提供四个命令，都是给你调的：
+
 ```bash
-node D:/solo/dsh-plugin-obsidian/register.mjs          # 安装
-node D:/solo/dsh-plugin-obsidian/register.mjs --uninstall  # 注销
+node setup.mjs check      # 体检：环境、现有配置、vault 是否可用、有没有注册
+node setup.mjs detect     # 找候选 vault（加 --json 输出机器可读）
+node setup.mjs write      # 生成配置
+node setup.mjs verify     # 验证配置指向的 vault 真的能用
 ```
 
-重启 DSH 生效。
+### 第 1 步：体检
+
+```bash
+cd <插件目录>
+node setup.mjs check
+```
+
+输出长这样：
+
+```
+node        v24.19.0
+插件目录    D:\solo\dsh-plugin-obsidian
+配置文件    没有
+已注册      否
+提示        还没有 cordis.patch.yml，需要跑 setup.mjs write
+```
+
+**退出码 0 = 没问题，1 = 有问题**（问题会打在「问题」行）。
+如果「配置文件 有」且「vault 状态 OK」且「已注册 是」，说明已经装好了，不用继续。
+
+### 第 2 步：问用户知识库在哪
+
+**必须问。** 知识库是一个装满 `.md` 的目录（通常有 `.obsidian` 子目录）。
+
+用户说不清时，帮他找：
+
+```bash
+node setup.mjs detect
+```
+
+```
+候选 vault（按可信度排序）：
+  D:\知识库\DeepSeek
+    70 篇 .md，有 .obsidian
+```
+
+**把候选念给用户确认**，不要自己挑一个就写进去。
+
+### 第 3 步：写配置（内部会先验证）
+
+```bash
+node setup.mjs write --vault "<用户确认的路径>"
+```
+
+`write` **写之前会先验证**这个目录确实是 vault，不合格就不写、退出码 1。
+
+成功：
+
+```
+✓ 写入 ...\cordis.patch.yml
+  vaultPath: D:\知识库\DeepSeek（70 篇 .md）
+  只读来源：无
+```
+
+失败（退出码 1，什么都没改）：
+
+```
+vault 不可用：D:\随便写的
+原因：目录不存在
+```
+
+三种失败分别处理：
+
+| 原因 | 怎么办 |
+|---|---|
+| `目录不存在` | 问用户是不是打错了，或要不要新建 |
+| `这个目录里没有 .md 文件` | 提醒「这看起来不是知识库」，确认是否继续 |
+| `这不是目录` | 用户给的是文件路径，要的是目录 |
+
+写完可以再验一次：
+
+```bash
+node setup.mjs verify
+```
+
+### 第 4 步：加只读来源（可选）
+
+其他工作区里的文档，**能搜能读，但不能写**。不需要就跳过。
+
+```bash
+node setup.mjs write --vault "<路径>" \
+  --source "模组构建=D:/模组构建" \
+  --source "YSM=D:/YSM"
+```
+
+`--source` 可重复，格式 `名字=路径`。路径不存在会被跳过并提示。
+
+### 第 5 步：注册
+
+```bash
+node register.mjs
+```
+
+**验收**：输出里有「重启 DSH 后生效」。
+
+确认链接建好了：
+
+```bash
+node setup.mjs check     # 「已注册」应该是「是」
+```
+
+### 第 6 步：告诉用户重启
+
+插件在 DSH 启动时加载，**必须重启**。告诉用户：
+
+> 重启 DSH 后生效。重启完左侧导航栏会出现书本图标，
+> 右侧栏「开始」页会多一张知识库卡片。
+
+### 出问题怎么办
+
+| 症状 | 原因 | 修法 |
+|---|---|---|
+| 重启后没有书本图标 | 没重启 / 注册失败 | `node register.mjs`，看输出 |
+| 面板空白、显示「读不到笔记」 | `vaultPath` 错 | `node setup.mjs check` 看 vault 状态 |
+| 工具报「知识库目录不存在」 | 同上 | 同上，或重跑 `write` |
+| 改了 `index.js` 没生效 | 模块代际在内存里 | `--uninstall` 再装 |
+| `write` 说「vault 不可用」 | 路径错 / 目录里没 md | 问用户要正确路径 |
+
+### 卸载
+
+```bash
+node register.mjs --uninstall
+```
+
+**不会删你的笔记**，只是从 profile 里摘掉链接。
 
 ## 配置
 
-`cordis.patch.yml`：
+完整模板见 [`cordis.patch.example.yml`](cordis.patch.example.yml)。
+真正的 `cordis.patch.yml` 已被 `.gitignore` 忽略——它含个人路径，不该进版本库。
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `vaultPath` | ✅ | 知识库目录。支持 `~` 展开；反斜杠路径要加单引号 |
+| `indexFile` | | 索引文件名，默认 `INDEX.md` |
+| `ignore` | | 扫描时跳过的目录 |
+| `sources` | | 额外只读来源，不需要就 `[]` |
+
+路径三种写法都能用：
 
 ```yaml
-- insert:
-    - id: obsidian
-      name: '@local/dsh-plugin-obsidian'
-      config:
-        vaultPath: D:\知识库\DeepSeek
-        indexFile: INDEX.md
-        ignore: [.obsidian, .trash, node_modules, .git, build, .gradle]
-        sources:
-          - name: 模组构建
-            path: D:\模组构建
-          - name: YSM
-            path: D:\YSM
-          - name: 外设驱动
-            path: D:\外设驱动聚合
-          - name: 线缆显示器
-            path: E:\模组制作\线缆连接显示器
+vaultPath: D:/知识库/DeepSeek          # 正斜杠，最省事
+vaultPath: 'D:\知识库\DeepSeek'        # 反斜杠必须加单引号
+vaultPath: ~/Documents/ObsidianVault   # ~ 展开成用户主目录
 ```
 
-改 `index.js` 后必须 `--uninstall` 再安装：已安装的包只链接目录，但模块代际已在内存里，不重装不会加载新代码。
+`indexFile` 指定的文件**不参与检索**——它复述了所有 frontmatter，
+参与检索会导致搜任何词都命中它自己。
+
+改 `index.js` 后必须 `--uninstall` 再安装：已安装的包只链接目录，
+但模块代际已在内存里，不重装不会加载新代码。
 
 ## 笔记格式约定
 
@@ -217,7 +349,7 @@ source: 故障分析报告-2026-10-25-createdeco并行加载竞态.md
 
 ## 测试
 
-十个测试文件，共 **427 项断言**，全部离线跑（不碰真实 vault 和 GitHub）：
+十一个测试文件，共 **452 项断言**，全部离线跑（不碰真实 vault 和 GitHub）：
 
 ```bash
 cd D:/solo/dsh-plugin-obsidian
@@ -231,17 +363,19 @@ node test/scan.mjs          #  85 项：扫描 + 提示词生成
 node test/sync.mjs          #  91 项：同步全流程（隔离 bare 仓库，约 2.5 分钟）
 node test/skills.mjs        #  38 项：技能注册与分发
 node test/drag.mjs          #  54 项：拖拽引用 + 右侧栏树
+node test/setup.mjs         #  25 项：安装命令、坏路径拒绝、YAML 往返
 ```
 
 一次跑完：
 
 ```bash
-for f in run multi-source render search ui routes scan skills drag; do
+for f in run multi-source render search ui routes scan skills drag setup; do
   printf "%-14s " "$f"; node test/$f.mjs 2>&1 | tail -1
 done
 ```
 
-`sync.mjs` 在 `/tmp/kb-sync-test` 建本地 bare 仓库当 origin，**永远不碰真实仓库**。
+`sync.mjs` 在系统临时目录建本地 bare 仓库当 origin，**永远不碰真实仓库**。
+`setup.mjs` 测试用临时目录造假 vault，跑完会恢复你原来的 `cordis.patch.yml`。
 
 ## 已验证
 

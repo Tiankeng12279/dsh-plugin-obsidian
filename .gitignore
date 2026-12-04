@@ -4,6 +4,11 @@ dist/
 build/
 *.log
 
+# 本机配置：由 setup.mjs 生成，含个人路径，不进版本库。
+# 模板见 cordis.patch.example.yml
+cordis.patch.yml
+cordis.patch.yml.bak
+
 # 测试临时产物
 test/_fixture/_tmp/
 test/_out/

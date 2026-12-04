@@ -19,6 +19,7 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { dirname, relative, resolve, sep } from 'node:path'
+import { homedir } from 'node:os'
 
 import {
   parseFrontmatter,
@@ -237,7 +238,16 @@ function renderIndex(notes, sortBy) {
 /* ------------------------------------------------------------------ */
 
 export function apply(ctx, config) {
-  const vaultPath = resolve(config?.vaultPath ?? process.cwd())
+  // 配置里的路径支持 ~ 展开：手写 cordis.patch.yml 时写 ~/Documents/... 更省事。
+  const expandHome = (p) => {
+    const s = String(p ?? '').trim()
+    if (!s) return s
+    if (s === '~') return homedir()
+    if (s.startsWith('~/') || s.startsWith('~\\')) return resolve(homedir(), s.slice(2))
+    return s
+  }
+
+  const vaultPath = resolve(expandHome(config?.vaultPath ?? process.cwd()))
   const ignore = Array.isArray(config?.ignore) && config.ignore.length > 0 ? config.ignore : DEFAULT_IGNORE
   const indexFile = config?.indexFile ?? 'INDEX.md'
 
@@ -247,7 +257,7 @@ export function apply(ctx, config) {
         .filter((s) => s && typeof s.path === 'string' && s.path.trim())
         .map((s, i) => ({
           name: s.name ?? `src${i + 1}`,
-          path: resolve(s.path),
+          path: resolve(expandHome(s.path)),
           primary: false,
         }))
     : []
@@ -277,10 +287,20 @@ export function apply(ctx, config) {
     /* skill 注册失败不影响其余功能 */
   }
 
+  // vault 不存在时不要抛裸错误：模型看到「ENOENT」帮不上忙，
+  // 人看到堆栈也帮不上忙。给一句能照做的话。
   const guard = () => {
-    if (!existsSync(vaultPath)) {
-      throw new Error(`vault 不存在：${vaultPath}。先建目录，或在 cordis.patch.yml 改 vaultPath。`)
-    }
+    if (existsSync(vaultPath)) return
+    throw new Error(
+      [
+        `知识库目录不存在：${vaultPath}`,
+        '',
+        '怎么办（任选一种）：',
+        '  1. 在插件目录跑 node setup.mjs，按提示选目录；',
+        '  2. 手动改 cordis.patch.yml 里的 vaultPath（模板见 cordis.patch.example.yml）；',
+        '  3. 如果目录还没建，先建一个，往里放几个 .md。',
+      ].join('\n'),
+    )
   }
 
   /** 主库 + 只读来源，统一加载。 */
