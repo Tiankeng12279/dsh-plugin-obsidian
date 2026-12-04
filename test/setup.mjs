@@ -306,6 +306,90 @@ t('无参数默认跑 check', () => {
   ok(r.out.includes('插件目录'), '没跑 check')
 })
 
+/* ================= 7. 模拟新机器 ================= */
+console.log('\n=== 7. 新机器场景（回归）===')
+
+// 缺陷 1：detect 曾经写死开发机的 D:/知识库/DeepSeek，
+// 在别人机器上会认出根本不存在的目录，或更糟——认出上一个用户的知识库。
+t('detect 不写死开发机绝对路径', () => {
+  const src = fs.readFileSync(SETUP, 'utf8')
+  const seg = src.slice(src.indexOf('function cmdDetect'), src.indexOf('function cmdWrite'))
+  ok(!/D:\/知识库/.test(seg), 'cmdDetect 里还有写死的 D:/知识库')
+  ok(!/E:\/模组/.test(seg), 'cmdDetect 里还有写死的 E:/模组')
+  // 应该只用 home 派生
+  ok(seg.includes("path.join(home"), '没用 home 派生候选路径')
+})
+
+t('detect 不把自己（插件目录）列成候选', () => {
+  const src = fs.readFileSync(SETUP, 'utf8')
+  const seg = src.slice(src.indexOf('function cmdDetect'), src.indexOf('function cmdWrite'))
+  ok(seg.includes('SELF'), '没有排除自身的逻辑')
+})
+
+t('detect --root 能指定搜索根', () => {
+  const root = `${TMP}/kb-setup-root`
+  const inner = path.join(root, 'my-vault')
+  fs.rmSync(root, { recursive: true, force: true })
+  fs.mkdirSync(inner, { recursive: true })
+  fs.writeFileSync(path.join(inner, 'a.md'), '# a', 'utf8')
+
+  const r = run(['detect', '--root', root])
+  eq(r.code, 0, r.err)
+  ok(r.out.includes(path.resolve(inner)), `没找到 --root 下的 vault：${r.out}`)
+
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+// 缺陷 2：没配置文件时 check 曾经退出码 0（放在 notes 里），
+// agent 会误判「已经装好了」。
+t('没配置文件时 check 退出码必须是 1', () => {
+  const saved = fs.existsSync(PATCH) ? fs.readFileSync(PATCH, 'utf8') : null
+  fs.rmSync(PATCH, { force: true })
+  try {
+    const r = run(['check'])
+    eq(r.code, 1, '没配置却返回 0，agent 会误判')
+    ok(/cordis\.patch\.yml/.test(r.out), '没说缺配置')
+  } finally {
+    if (saved !== null) fs.writeFileSync(PATCH, saved, 'utf8')
+  }
+})
+
+t('check 有「就绪」字段且未装完时为否', () => {
+  const saved = fs.existsSync(PATCH) ? fs.readFileSync(PATCH, 'utf8') : null
+  fs.rmSync(PATCH, { force: true })
+  try {
+    const r = run(['check'])
+    ok(r.out.includes('就绪'), '缺「就绪」字段')
+    ok(/就绪\s+否/.test(r.out), '未装完却说就绪')
+  } finally {
+    if (saved !== null) fs.writeFileSync(PATCH, saved, 'utf8')
+  }
+})
+
+t('check --json 带 ready 布尔字段', () => {
+  const r = run(['check', '--json'])
+  let obj
+  try {
+    obj = JSON.parse(r.out)
+  } catch {
+    throw new Error(`不是合法 JSON：${r.out.slice(0, 200)}`)
+  }
+  ok(typeof obj.ready === 'boolean', '缺 ready 布尔字段')
+})
+
+t('装完时 check 退出码 0 且 ready 为真', () => {
+  run(['write', '--vault', VAULT_OK])
+  const r = run(['check', '--json'])
+  const obj = JSON.parse(r.out)
+  // 这台机器上插件是注册过的，所以应该 ready
+  if (obj.linked) {
+    eq(r.code, 0, `应该 0，problems: ${JSON.stringify(obj.problems)}`)
+    eq(obj.ready, true, 'ready 应该是 true')
+  } else {
+    eq(obj.ready, false, '没注册时 ready 应该是 false')
+  }
+})
+
 /* ================= 收尾：恢复真实配置 ================= */
 console.log('\n=== 恢复 ===')
 

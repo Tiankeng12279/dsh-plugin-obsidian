@@ -167,14 +167,19 @@ function cmdCheck() {
       if (!r.ok) report.problems.push(`vault 不可用：${r.reason}`)
     }
   } else {
-    report.notes.push('还没有 cordis.patch.yml，需要跑 setup.mjs write')
+    // 没配置就是没装完 —— 算问题，不是「提示」。
+    // 之前放在 notes 里导致退出码 0，agent 会误判「已经装好了」。
+    report.problems.push('还没有 cordis.patch.yml，需要跑 setup.mjs write --vault <路径>')
   }
 
   // profile 里有没有链接
   const profile = path.join(os.homedir(), '.dsh', 'profiles', 'desktop')
   const link = path.join(profile, 'node_modules', '@local', 'dsh-plugin-obsidian')
   report.linked = fs.existsSync(link)
-  if (!report.linked) report.notes.push('插件还没注册进 profile，需要跑 register.mjs')
+  if (!report.linked) report.problems.push('插件还没注册进 profile，需要跑 register.mjs')
+
+  // 装完的标志：三个条件全满足
+  report.ready = report.problems.length === 0 && report.linked && !!report.vault?.ok
 
   if (JSON_OUT) {
     console.log(JSON.stringify(report, null, 2))
@@ -189,6 +194,7 @@ function cmdCheck() {
       )
     }
     console.log(`已注册      ${report.linked ? '是' : '否'}`)
+    console.log(`就绪        ${report.ready ? '是（重启 DSH 即可用）' : '否'}`)
     for (const n of report.notes) console.log(`提示        ${n}`)
     for (const p of report.problems) console.log(`问题        ${p}`)
   }
@@ -200,38 +206,58 @@ function cmdDetect() {
   const seen = new Set()
   const out = []
 
+  // 插件自己不是 vault，别把自己列进候选。
+  const SELF = path.resolve(PLUGIN_DIR)
+
   const consider = (p) => {
     const dir = expand(p)
     if (seen.has(dir)) return
+    if (dir === SELF || dir.startsWith(SELF + path.sep)) return
     seen.add(dir)
     const r = inspectVault(dir)
     if (r.ok) out.push({ path: dir, mdCount: r.mdCount, hasObsidian: !!r.hasObsidian })
   }
 
-  // 1. 现有配置指向的
+  // 1. 现有配置指向的（最可信：上次装过）
   const cur = readVaultFromPatch()
   if (cur) consider(cur)
 
-  // 2. 常见位置
+  // 2. 用户主目录下的常见位置。
+  //    注意：这里**只扫 home 里**，不写死任何开发机的绝对路径。
+  //    写死会导致在别人机器上 detect 出根本不存在的目录，
+  //    或者更糟——认出上一个用户的知识库。
   for (const p of [
     path.join(home, 'Documents', 'ObsidianVault'),
     path.join(home, 'Documents', '知识库'),
+    path.join(home, 'Documents', 'Obsidian'),
     path.join(home, 'Obsidian'),
+    path.join(home, 'ObsidianVault'),
     path.join(home, '知识库'),
-    path.join(home, 'Documents'),
-    'D:/知识库/DeepSeek',
-    'D:/知识库',
-    'D:/Obsidian',
+    path.join(home, 'notes'),
+    path.join(home, 'Notes'),
   ]) {
     consider(p)
   }
 
-  // 3. 扫 Documents 一层子目录
-  const docs = path.join(home, 'Documents')
-  if (fs.existsSync(docs)) {
+  // 3. 扫 home 一层子目录 + Documents 一层子目录
+  for (const base of [home, path.join(home, 'Documents')]) {
+    if (!fs.existsSync(base)) continue
     try {
-      for (const e of fs.readdirSync(docs, { withFileTypes: true })) {
-        if (e.isDirectory()) consider(path.join(docs, e.name))
+      for (const e of fs.readdirSync(base, { withFileTypes: true })) {
+        if (e.isDirectory() && !e.name.startsWith('.')) consider(path.join(base, e.name))
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  // 4. 显式指定额外的搜索根（给非标准布局用）
+  for (const extra of flags('--root')) {
+    const dir = expand(extra)
+    if (!fs.existsSync(dir)) continue
+    try {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (e.isDirectory() && !e.name.startsWith('.')) consider(path.join(dir, e.name))
       }
     } catch {
       /* ignore */

@@ -170,7 +170,7 @@ sources:
 
 ```bash
 node setup.mjs check      # 体检：环境、现有配置、vault 是否可用、有没有注册
-node setup.mjs detect     # 找候选 vault（加 --json 输出机器可读）
+node setup.mjs detect     # 找候选 vault（加 --json 输出机器可读，--root 指定搜索根）
 node setup.mjs write      # 生成配置
 node setup.mjs verify     # 验证配置指向的 vault 真的能用
 ```
@@ -182,18 +182,19 @@ cd <插件目录>
 node setup.mjs check
 ```
 
-输出长这样：
+**退出码 0 = 已装好，1 = 还没装好。** 输出长这样（未安装）：
 
 ```
 node        v24.19.0
 插件目录    D:\solo\dsh-plugin-obsidian
 配置文件    没有
 已注册      否
-提示        还没有 cordis.patch.yml，需要跑 setup.mjs write
+就绪        否
+问题        还没有 cordis.patch.yml，需要跑 setup.mjs write --vault <路径>
+问题        插件还没注册进 profile，需要跑 register.mjs
 ```
 
-**退出码 0 = 没问题，1 = 有问题**（问题会打在「问题」行）。
-如果「配置文件 有」且「vault 状态 OK」且「已注册 是」，说明已经装好了，不用继续。
+看到 `就绪 是（重启 DSH 即可用）` 才算装完，**不用继续往下走**。
 
 ### 第 2 步：问用户知识库在哪
 
@@ -207,8 +208,15 @@ node setup.mjs detect
 
 ```
 候选 vault（按可信度排序）：
-  D:\知识库\DeepSeek
+  C:\Users\you\Documents\ObsidianVault
     70 篇 .md，有 .obsidian
+```
+
+只扫用户主目录（含 `Documents`）一层，**不碰任何写死的绝对路径**——
+所以不会认错人。vault 在别处时用 `--root` 指定：
+
+```bash
+node setup.mjs detect --root D:/我的资料
 ```
 
 **把候选念给用户确认**，不要自己挑一个就写进去。
@@ -349,7 +357,7 @@ source: 故障分析报告-2026-10-25-createdeco并行加载竞态.md
 
 ## 测试
 
-十一个测试文件，共 **452 项断言**，全部离线跑（不碰真实 vault 和 GitHub）：
+十一个测试文件，共 **459 项断言**，全部离线跑（不碰真实 vault 和 GitHub）：
 
 ```bash
 cd D:/solo/dsh-plugin-obsidian
@@ -363,7 +371,7 @@ node test/scan.mjs          #  85 项：扫描 + 提示词生成
 node test/sync.mjs          #  91 项：同步全流程（隔离 bare 仓库，约 2.5 分钟）
 node test/skills.mjs        #  38 项：技能注册与分发
 node test/drag.mjs          #  54 项：拖拽引用 + 右侧栏树
-node test/setup.mjs         #  25 项：安装命令、坏路径拒绝、YAML 往返
+node test/setup.mjs         #  32 项：安装命令、坏路径拒绝、YAML 往返、新机器回归
 ```
 
 一次跑完：
